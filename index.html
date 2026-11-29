@@ -70,7 +70,7 @@
           <div class="subject-icon laravel-bg" aria-hidden="true">L</div>
           <div>
             <div class="mode-card-title">Ôn tập Laravel</div>
-            <div class="mode-card-desc">484 câu trắc nghiệm từ PDF</div>
+            <div class="mode-card-desc">484 trắc nghiệm · 25 đề lý thuyết · Thi thử</div>
           </div>
         </div>
         <span class="mode-card-badge" id="laravelSubjectBadge">0/484</span>
@@ -86,6 +86,13 @@
         </div>
         <span class="mode-card-badge" id="lawSubjectBadge">0/146</span>
       </button>
+    </section>
+
+    <!-- Thanh chuyển mục môn Laravel (Ngân hàng / 25 Đề lý thuyết / Thi thử) -->
+    <section id="laravelTabsBar" class="laravel-tabs-bar" role="tablist" aria-label="Chọn phần ôn tập Laravel">
+      <button class="laravel-tab-pill active" data-ltab="bank" type="button">📚 Ngân hàng trắc nghiệm (<span id="laravelCntBank">484</span>)</button>
+      <button class="laravel-tab-pill is-theory" data-ltab="theory" type="button">✍️ 25 Đề lý thuyết (<span id="laravelCntTheory">25</span>)</button>
+      <button class="laravel-tab-pill is-mock" data-ltab="mock" type="button">⏱️ Thi thử 90 phút (<span id="laravelCntMock">6 đề + ngẫu nhiên</span>)</button>
     </section>
 
     <!-- Bộ lọc chuyên đề môn Pháp luật (chỉ hiển thị khi chọn mục Pháp luật) -->
@@ -158,6 +165,8 @@
   <div id="toast" class="toast" role="status"></div>
 
   <script src="./js/data/laravel-questions.js"></script>
+  <script src="./js/data/laravel-theory-exams.js"></script>
+  <script src="./js/data/laravel-mock-exams.js"></script>
   <script src="./js/data/law-questions.js"></script>
   <script src="./js/app.js"></script>
 </body>

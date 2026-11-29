@@ -63,6 +63,7 @@ function createSubjectState(ids) {
 // Trạng thái ứng dụng (2 môn độc lập: Laravel & Pháp luật)
 let state = {
   activeSubject: "laravel", // "laravel" | "law"
+  laravelTab: "bank",       // "bank" | "theory" | "mock"
   lawChapter: "all",        // "all" | "dansu" | "hanhchinh" | "hinhsu" | "tf" | "discussion"
   subjects: {
     laravel: createSubjectState(SUBJECTS.laravel.ids),
@@ -73,9 +74,23 @@ let state = {
   search: "",
   discussionSearch: "",
   discussionOpenAll: false,
+  theorySearch: "",
+  theoryFilter: "all",      // "all" | "unstudied" | "studied"
+  theoryOpenAll: false,
+  theoryStudied: {},
+  activeMockExamId: null,   // null | "sample-original" | "mock-1".."mock-5" | "mock-random"
+  mockProgress: {},
+  randomMockConfig: null,
   showGrid: false,
   theme: "light"
 };
+
+const THEORY_BY_ID = new Map(LARAVEL_THEORY_EXAMS.map((t) => [t.id, t]));
+const MOCK_BY_ID = new Map(LARAVEL_MOCK_EXAMS.map((m) => [m.id, m]));
+let theoryOpenedIds = new Set();
+let mockTimerInterval = null;
+let mockTimerRunning = false;
+let mockShowEssaySolutions = false;
 
 function getSubjectMeta(subjectKey) {
   return SUBJECTS[subjectKey || state.activeSubject];
@@ -94,6 +109,18 @@ function isDiscussionView() {
   return state.activeSubject === "law" && state.lawChapter === "discussion";
 }
 
+function isTheoryView() {
+  return state.activeSubject === "laravel" && state.laravelTab === "theory";
+}
+
+function isMockView() {
+  return state.activeSubject === "laravel" && state.laravelTab === "mock";
+}
+
+function isSpecialView() {
+  return isDiscussionView() || isTheoryView() || isMockView();
+}
+
 // DOM Elements
 const elBrandIcon = document.getElementById("brandIcon");
 const elBrandTitle = document.getElementById("brandTitle");
@@ -105,6 +132,7 @@ const elSubjectLawBtn = document.getElementById("subjectLawBtn");
 const elLaravelSubjectBadge = document.getElementById("laravelSubjectBadge");
 const elLawSubjectBadge = document.getElementById("lawSubjectBadge");
 
+const elLaravelTabsBar = document.getElementById("laravelTabsBar");
 const elLawChaptersBar = document.getElementById("lawChaptersBar");
 const elStudyModeSwitcher = document.getElementById("studyModeSwitcher");
 const elStudySequentialBtn = document.getElementById("studySequentialBtn");
@@ -208,11 +236,16 @@ function saveState() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
       activeSubject: state.activeSubject,
+      laravelTab: state.laravelTab,
       lawChapter: state.lawChapter,
       subjects: {
         laravel: serializeSubjectState(state.subjects.laravel),
         law: serializeSubjectState(state.subjects.law)
       },
+      theoryStudied: state.theoryStudied,
+      activeMockExamId: state.activeMockExamId,
+      mockProgress: state.mockProgress,
+      randomMockConfig: state.randomMockConfig,
       mode: state.mode,
       theme: state.theme
     }));
@@ -228,12 +261,27 @@ function loadState() {
       if (savedV3.activeSubject === "laravel" || savedV3.activeSubject === "law") {
         state.activeSubject = savedV3.activeSubject;
       }
+      if (["bank", "theory", "mock"].includes(savedV3.laravelTab)) {
+        state.laravelTab = savedV3.laravelTab;
+      }
       if (["all", "dansu", "hanhchinh", "hinhsu", "tf", "discussion"].includes(savedV3.lawChapter)) {
         state.lawChapter = savedV3.lawChapter;
       }
       if (savedV3.subjects) {
         hydrateSubjectState(state.subjects.laravel, savedV3.subjects.laravel, SUBJECTS.laravel.ids);
         hydrateSubjectState(state.subjects.law, savedV3.subjects.law, SUBJECTS.law.ids);
+      }
+      if (savedV3.theoryStudied && typeof savedV3.theoryStudied === "object") {
+        state.theoryStudied = savedV3.theoryStudied;
+      }
+      if (savedV3.mockProgress && typeof savedV3.mockProgress === "object") {
+        state.mockProgress = savedV3.mockProgress;
+      }
+      if (savedV3.randomMockConfig && Array.isArray(savedV3.randomMockConfig.bankQuestionIds)) {
+        state.randomMockConfig = savedV3.randomMockConfig;
+      }
+      if (typeof savedV3.activeMockExamId === "string" && (MOCK_BY_ID.has(savedV3.activeMockExamId) || (savedV3.activeMockExamId === "mock-random" && state.randomMockConfig))) {
+        state.activeMockExamId = savedV3.activeMockExamId;
       }
       if (savedV3.mode === "single" || savedV3.mode === "list") {
         state.mode = savedV3.mode;
@@ -338,6 +386,73 @@ function updateStatsUI() {
   const lawBestDone = Math.max(lawSeq.done, lawRand.done);
   elLawSubjectBadge.textContent = lawBestDone + "/" + SUBJECTS.law.questions.length;
 
+  // Nếu đang ở mục 25 đề lý thuyết Laravel -> hiển thị tiến độ đã ôn trên thanh header
+  if (isTheoryView()) {
+    const total = LARAVEL_THEORY_EXAMS.length;
+    const studied = LARAVEL_THEORY_EXAMS.filter((t) => state.theoryStudied[t.id]).length;
+    elTotalSubtitle.textContent = total + " đề";
+    elStatCorrect.textContent = studied;
+    elStatWrong.textContent = 0;
+    elStatDone.textContent = studied;
+    elStatTotal.textContent = total;
+    const rawPct = total ? (studied / total) * 100 : 0;
+    elStatPercent.textContent = studied === 0 ? "0%" : Math.round(rawPct) + "%";
+    elBarCorrect.style.width = rawPct + "%";
+    elBarWrong.style.width = "0%";
+    return;
+  }
+
+  // Nếu đang ở mục Thi thử Laravel -> hiển thị tiến độ bài thi thử
+  if (isMockView()) {
+    if (state.activeMockExamId) {
+      const resolved = resolveMockExam(state.activeMockExamId);
+      const prog = getMockProgress(state.activeMockExamId);
+      const total = resolved ? resolved.mcqs.length : 30;
+      let done = 0;
+      let correct = 0;
+      let wrong = 0;
+      if (resolved) {
+        resolved.mcqs.forEach((q, idx) => {
+          const chosen = prog.answers[idx];
+          if (chosen !== undefined) {
+            done++;
+            if (prog.submitted) {
+              if (chosen === q.answer) correct++;
+              else wrong++;
+            }
+          }
+        });
+      }
+      elTotalSubtitle.textContent = total + " TN + 2 TL";
+      elStatCorrect.textContent = prog.submitted ? correct : 0;
+      elStatWrong.textContent = prog.submitted ? wrong : 0;
+      elStatDone.textContent = done;
+      elStatTotal.textContent = total;
+      const rawPct = total ? (done / total) * 100 : 0;
+      elStatPercent.textContent = done === 0 ? "0%" : Math.round(rawPct) + "%";
+      if (prog.submitted) {
+        elBarCorrect.style.width = (total ? (correct / total) * 100 : 0) + "%";
+        elBarWrong.style.width = (total ? (wrong / total) * 100 : 0) + "%";
+      } else {
+        elBarCorrect.style.width = rawPct + "%";
+        elBarWrong.style.width = "0%";
+      }
+    } else {
+      const totalExams = LARAVEL_MOCK_EXAMS.length;
+      const completed = LARAVEL_MOCK_EXAMS.filter((m) => state.mockProgress[m.id] && state.mockProgress[m.id].bestScore !== null && state.mockProgress[m.id].bestScore !== undefined).length;
+      elTotalSubtitle.textContent = totalExams + "+ đề";
+      elStatCorrect.textContent = completed;
+      elStatWrong.textContent = 0;
+      elStatDone.textContent = completed;
+      elStatTotal.textContent = totalExams;
+      const rawPct = totalExams ? (completed / totalExams) * 100 : 0;
+      elStatPercent.textContent = completed === 0 ? "0%" : Math.round(rawPct) + "%";
+      elBarCorrect.style.width = rawPct + "%";
+      elBarWrong.style.width = "0%";
+    }
+    return;
+  }
+
   const { correct, wrong, done, total } = activeStats;
   elTotalSubtitle.textContent = isDiscussionView() ? LAW_DISCUSSIONS.length : total;
   elStatCorrect.textContent = correct;
@@ -375,17 +490,22 @@ function syncSubjectUI() {
   elSubjectLawBtn.classList.toggle("active", isLaw);
   elSubjectLawBtn.setAttribute("aria-selected", String(isLaw));
 
+  elLaravelTabsBar.classList.toggle("hidden", isLaw);
+  document.querySelectorAll(".laravel-tab-pill").forEach((pill) => {
+    pill.classList.toggle("active", pill.dataset.ltab === state.laravelTab);
+  });
+
   elLawChaptersBar.classList.toggle("hidden", !isLaw);
   document.querySelectorAll(".chapter-pill").forEach((pill) => {
     pill.classList.toggle("active", pill.dataset.chapter === state.lawChapter);
   });
 
-  const inDisc = isDiscussionView();
-  elStudyModeSwitcher.classList.toggle("hidden", inDisc);
-  elViewModeSegmented.classList.toggle("hidden", inDisc);
-  elToggleGridBtn.classList.toggle("hidden", inDisc);
-  elResetBtn.classList.toggle("hidden", inDisc);
-  if (inDisc) {
+  const inSpecial = isSpecialView();
+  elStudyModeSwitcher.classList.toggle("hidden", inSpecial);
+  elViewModeSegmented.classList.toggle("hidden", inSpecial);
+  elToggleGridBtn.classList.toggle("hidden", inSpecial);
+  elResetBtn.classList.toggle("hidden", inSpecial);
+  if (inSpecial) {
     elNavPanel.classList.add("hidden");
     elShuffleBtn.classList.add("hidden");
   } else {
@@ -403,6 +523,14 @@ function syncStudyModeUI() {
 
   if (isDiscussionView()) {
     elActiveModeLabel.textContent = "Mục: Câu hỏi thảo luận Pháp luật";
+    elShuffleBtn.classList.add("hidden");
+  } else if (isTheoryView()) {
+    elActiveModeLabel.textContent = "Mục: 25 Đề ôn tập lý thuyết Laravel";
+    elShuffleBtn.classList.add("hidden");
+  } else if (isMockView()) {
+    elActiveModeLabel.textContent = state.activeMockExamId
+      ? "Mục: Đang làm bài thi thử 90 phút"
+      : "Mục: Thi thử Laravel (90 phút)";
     elShuffleBtn.classList.add("hidden");
   } else {
     elActiveModeLabel.textContent = isSeq ? "Chế độ: Theo thứ tự" : "Chế độ: Ngẫu nhiên câu";
@@ -758,12 +886,1008 @@ function renderDiscussionView() {
   });
 }
 
+// =========================================================================
+// MỤC 25 ĐỀ ÔN TẬP LÝ THUYẾT LARAVEL (THI VIẾT)
+// =========================================================================
+function scrollToElement(el) {
+  if (!el) return;
+  const headerEl = document.querySelector(".sticky-header");
+  const headerHeight = headerEl ? headerEl.getBoundingClientRect().height : 0;
+  const top = el.getBoundingClientRect().top + window.scrollY;
+  window.scrollTo({ top: Math.max(0, top - headerHeight - 14), behavior: "smooth" });
+  el.classList.remove("is-jump-target");
+  void el.offsetWidth;
+  el.classList.add("is-jump-target");
+  setTimeout(() => el.classList.remove("is-jump-target"), 1100);
+}
+
+function renderLaravelTheoryView() {
+  stopMockTimer();
+  elSingleNav.classList.add("hidden");
+  elListPagination.classList.add("hidden");
+  elKbdHint.classList.add("hidden");
+  elQuizRoot.innerHTML = "";
+
+  const totalCount = LARAVEL_THEORY_EXAMS.length;
+  const studiedCount = LARAVEL_THEORY_EXAMS.filter((t) => state.theoryStudied[t.id]).length;
+  const unstudiedCount = totalCount - studiedCount;
+
+  const toolbar = document.createElement("div");
+  toolbar.className = "theory-toolbar";
+  toolbar.innerHTML =
+    '<div class="theory-toolbar-row">' +
+      '<div style="font-size:14px;font-weight:800;color:var(--text);">✍️ 25 Đề Ôn Tập Thi Viết Lý Thuyết Laravel (Đã ôn: ' + studiedCount + "/" + totalCount + ")</div>" +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">' +
+        '<input id="theorySearchInput" class="search-input" type="search" placeholder="Tìm chủ đề, từ khóa (vd: Policy, Sanctum, Transaction)..." value="' + escapeHtml(state.theorySearch) + '" />' +
+        '<button id="toggleAllTheoryBtn" class="btn btn-primary" type="button">' + (state.theoryOpenAll ? "▲ Ẩn tất cả lời giải" : "▼ Hiện tất cả lời giải") + "</button>" +
+      "</div>" +
+    "</div>" +
+    '<div class="theory-toolbar-row">' +
+      '<div class="filter-pills">' +
+        '<button class="filter-pill' + (state.theoryFilter === "all" ? " active" : "") + '" data-tfilter="all" type="button">Tất cả (' + totalCount + ")</button>" +
+        '<button class="filter-pill' + (state.theoryFilter === "unstudied" ? " active" : "") + '" data-tfilter="unstudied" type="button">Chưa ôn (' + unstudiedCount + ")</button>" +
+        '<button class="filter-pill' + (state.theoryFilter === "studied" ? " active" : "") + '" data-tfilter="studied" type="button">Đã ôn (' + studiedCount + ")</button>" +
+      "</div>" +
+      '<span style="font-size:12px;color:var(--text-muted);">Chọn nhanh số đề bên dưới để nhảy tới đề tương ứng</span>' +
+    "</div>" +
+    '<div class="theory-quick-grid" id="theoryQuickGrid"></div>';
+  elQuizRoot.appendChild(toolbar);
+
+  const quickGrid = toolbar.querySelector("#theoryQuickGrid");
+  LARAVEL_THEORY_EXAMS.forEach((exam) => {
+    const jbtn = document.createElement("button");
+    jbtn.type = "button";
+    jbtn.className = "theory-jump-btn" + (state.theoryStudied[exam.id] ? " is-done" : "");
+    jbtn.textContent = exam.id;
+    jbtn.title = "Đề " + exam.id + ": " + exam.title;
+    jbtn.addEventListener("click", () => {
+      const target = document.getElementById("theory-exam-" + exam.id);
+      if (target) {
+        scrollToElement(target);
+      } else {
+        state.theoryFilter = "all";
+        state.theorySearch = "";
+        renderLaravelTheoryView();
+        requestAnimationFrame(() => scrollToElement(document.getElementById("theory-exam-" + exam.id)));
+      }
+    });
+    quickGrid.appendChild(jbtn);
+  });
+
+  const kw = state.theorySearch.trim().toLowerCase();
+  const filtered = LARAVEL_THEORY_EXAMS.filter((exam) => {
+    const isStudied = Boolean(state.theoryStudied[exam.id]);
+    if (state.theoryFilter === "studied" && !isStudied) return false;
+    if (state.theoryFilter === "unstudied" && isStudied) return false;
+    if (!kw) return true;
+    const hay = (
+      "đề " + exam.id + " " +
+      exam.title + " " +
+      exam.tags.join(" ") + " " +
+      exam.parts.map((p) => p.items.map((it) => it.prompt + " " + it.solutionNote + " " + it.solutionCode).join(" ")).join(" ")
+    ).toLowerCase();
+    return hay.includes(kw);
+  });
+
+  if (filtered.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    empty.innerHTML = "<strong>Không tìm thấy đề ôn tập phù hợp.</strong><br/>Thử đổi bộ lọc hoặc xóa từ khóa tìm kiếm.";
+    elQuizRoot.appendChild(empty);
+  } else {
+    const frag = document.createDocumentFragment();
+    filtered.forEach((exam) => {
+      const isStudied = Boolean(state.theoryStudied[exam.id]);
+      const isOpen = state.theoryOpenAll || theoryOpenedIds.has(exam.id);
+
+      const card = document.createElement("article");
+      card.className = "theory-card" + (isStudied ? " is-studied" : "");
+      card.id = "theory-exam-" + exam.id;
+
+      const meta = document.createElement("div");
+      meta.className = "question-meta";
+      meta.innerHTML =
+        '<div class="q-meta-left">' +
+          '<span class="q-badge">ĐỀ ÔN TẬP SỐ ' + exam.id + "</span>" +
+          '<span class="q-page-tag">Trang PDF #' + exam.page + " · 2 câu (4 ý)</span>" +
+        "</div>";
+
+      const studiedBtn = document.createElement("button");
+      studiedBtn.type = "button";
+      studiedBtn.className = "btn btn-studied" + (isStudied ? " active" : "");
+      studiedBtn.textContent = isStudied ? "✓ Đã ôn xong" : "○ Đánh dấu đã ôn";
+      studiedBtn.addEventListener("click", () => {
+        if (state.theoryStudied[exam.id]) delete state.theoryStudied[exam.id];
+        else state.theoryStudied[exam.id] = true;
+        saveState();
+        updateStatsUI();
+        renderLaravelTheoryView();
+      });
+      meta.appendChild(studiedBtn);
+      card.appendChild(meta);
+
+      const titleEl = document.createElement("div");
+      titleEl.className = "theory-title";
+      titleEl.textContent = exam.title;
+      card.appendChild(titleEl);
+
+      const tagsEl = document.createElement("div");
+      tagsEl.className = "theory-tags";
+      exam.tags.forEach((tag) => {
+        const sp = document.createElement("span");
+        sp.className = "theory-tag";
+        sp.textContent = tag;
+        tagsEl.appendChild(sp);
+      });
+      card.appendChild(tagsEl);
+
+      const solutionWraps = [];
+      exam.parts.forEach((part) => {
+        const partBox = document.createElement("div");
+        partBox.className = "theory-part";
+
+        const heading = document.createElement("div");
+        heading.className = "theory-part-heading";
+        heading.textContent = "Câu " + part.num + ":";
+        partBox.appendChild(heading);
+
+        part.items.forEach((item) => {
+          const itemDiv = document.createElement("div");
+          itemDiv.className = "theory-item";
+
+          const promptDiv = document.createElement("div");
+          promptDiv.className = "theory-item-prompt";
+          promptDiv.innerHTML = "<strong>" + escapeHtml(item.label) + ".</strong> " + escapeHtml(item.prompt);
+          itemDiv.appendChild(promptDiv);
+
+          const solWrap = document.createElement("div");
+          solWrap.className = "theory-solution-wrap" + (isOpen ? " show" : "");
+          solWrap.innerHTML =
+            '<div class="theory-solution-note"><strong>💡 Gợi ý ý ' + part.num + item.label + ":</strong> " + escapeHtml(item.solutionNote) + "</div>" +
+            '<code class="q-code">' + escapeHtml(item.solutionCode) + "</code>";
+          solutionWraps.push(solWrap);
+          itemDiv.appendChild(solWrap);
+
+          partBox.appendChild(itemDiv);
+        });
+
+        card.appendChild(partBox);
+      });
+
+      const actions = document.createElement("div");
+      actions.className = "theory-card-actions";
+
+      const toggleSolBtn = document.createElement("button");
+      toggleSolBtn.type = "button";
+      toggleSolBtn.className = "btn";
+      toggleSolBtn.textContent = isOpen ? "▲ Ẩn lời giải mẫu" : "▼ Xem lời giải mẫu (Câu 1 & 2)";
+      toggleSolBtn.addEventListener("click", () => {
+        const currentlyOpen = solutionWraps[0] && solutionWraps[0].classList.contains("show");
+        if (currentlyOpen) {
+          if (state.theoryOpenAll) {
+            state.theoryOpenAll = false;
+            const toggleAllBtn = document.getElementById("toggleAllTheoryBtn");
+            if (toggleAllBtn) toggleAllBtn.textContent = "▼ Hiện tất cả lời giải";
+          }
+          theoryOpenedIds.delete(exam.id);
+          solutionWraps.forEach((w) => w.classList.remove("show"));
+          toggleSolBtn.textContent = "▼ Xem lời giải mẫu (Câu 1 & 2)";
+        } else {
+          theoryOpenedIds.add(exam.id);
+          solutionWraps.forEach((w) => w.classList.add("show"));
+          toggleSolBtn.textContent = "▲ Ẩn lời giải mẫu";
+        }
+      });
+
+      actions.appendChild(toggleSolBtn);
+      card.appendChild(actions);
+
+      frag.appendChild(card);
+    });
+    elQuizRoot.appendChild(frag);
+  }
+
+  const searchEl = document.getElementById("theorySearchInput");
+  searchEl.addEventListener("input", (e) => {
+    state.theorySearch = e.target.value;
+    renderLaravelTheoryView();
+    const nextInput = document.getElementById("theorySearchInput");
+    if (nextInput) {
+      nextInput.focus();
+      nextInput.setSelectionRange(nextInput.value.length, nextInput.value.length);
+    }
+  });
+
+  document.getElementById("toggleAllTheoryBtn").addEventListener("click", () => {
+    state.theoryOpenAll = !state.theoryOpenAll;
+    theoryOpenedIds = state.theoryOpenAll ? new Set(LARAVEL_THEORY_EXAMS.map((t) => t.id)) : new Set();
+    renderLaravelTheoryView();
+  });
+
+  toolbar.querySelectorAll("[data-tfilter]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.theoryFilter = btn.dataset.tfilter;
+      renderLaravelTheoryView();
+    });
+  });
+}
+
+// =========================================================================
+// MỤC THI THỬ LARAVEL 90 PHÚT (ĐỀ MẪU GỐC + 5 ĐỀ NGÂN HÀNG + NGẪU NHIÊN)
+// =========================================================================
+const RANDOM_MOCK_BUCKETS = [
+  [101, 160, 4], [161, 200, 3], [201, 260, 4], [261, 300, 3],
+  [301, 360, 4], [361, 420, 3], [421, 460, 3], [461, 484, 2],
+  [72, 100, 2],  [1, 71, 2]
+];
+
+function generateRandomMockConfig() {
+  const bankQuestionIds = [];
+  RANDOM_MOCK_BUCKETS.forEach(([lo, hi, cnt]) => {
+    const pool = [];
+    for (let id = lo; id <= hi; id++) {
+      if (SUBJECTS.laravel.byId.has(id)) pool.push(id);
+    }
+    const picked = fisherYatesShuffle(pool).slice(0, cnt);
+    bankQuestionIds.push(...picked);
+  });
+  const randomTheory = LARAVEL_THEORY_EXAMS[Math.floor(Math.random() * LARAVEL_THEORY_EXAMS.length)];
+  return {
+    bankQuestionIds: fisherYatesShuffle(bankQuestionIds),
+    theoryExamId: randomTheory.id,
+    generatedAt: new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })
+  };
+}
+
+function resolveMockExam(examId) {
+  if (examId === "mock-random") {
+    if (!state.randomMockConfig) {
+      state.randomMockConfig = generateRandomMockConfig();
+    }
+    const cfg = state.randomMockConfig;
+    const mcqs = cfg.bankQuestionIds
+      .map((id, idx) => {
+        const src = SUBJECTS.laravel.byId.get(id);
+        return src ? { ...src, num: idx + 1, bankId: src.id } : null;
+      })
+      .filter(Boolean);
+    const theoryExam = THEORY_BY_ID.get(cfg.theoryExamId) || LARAVEL_THEORY_EXAMS[0];
+    return {
+      id: "mock-random",
+      code: "ĐỀ NGẪU NHIÊN",
+      isOfficialSample: false,
+      isRandom: true,
+      title: "Đề Thi Thử Ngẫu Nhiên — Ngân Hàng Laravel",
+      subtitle: "Tạo lúc " + cfg.generatedAt + " · 30 câu phân tầng 10 chuyên đề + Tự luận Đề " + theoryExam.id,
+      durationMinutes: 90,
+      mcqs,
+      theoryExam
+    };
+  }
+
+  const def = MOCK_BY_ID.get(examId);
+  if (!def) return null;
+  let mcqs;
+  if (def.mcqQuestions) {
+    mcqs = def.mcqQuestions.map((q, idx) => ({ ...q, num: idx + 1 }));
+  } else {
+    mcqs = def.bankQuestionIds
+      .map((id, idx) => {
+        const src = SUBJECTS.laravel.byId.get(id);
+        return src ? { ...src, num: idx + 1, bankId: src.id } : null;
+      })
+      .filter(Boolean);
+  }
+  const theoryExam = THEORY_BY_ID.get(def.theoryExamId) || LARAVEL_THEORY_EXAMS[0];
+  return {
+    ...def,
+    isRandom: false,
+    mcqs,
+    theoryExam
+  };
+}
+
+function getMockProgress(examId) {
+  if (!state.mockProgress[examId]) {
+    state.mockProgress[examId] = {
+      answers: {},
+      submitted: false,
+      remainingSeconds: 90 * 60,
+      essayDrafts: {},
+      essayGrades: {},
+      bestScore: null
+    };
+  }
+  return state.mockProgress[examId];
+}
+
+function formatTimer(seconds) {
+  const s = Math.max(0, Math.floor(seconds));
+  const mins = Math.floor(s / 60);
+  const secs = s % 60;
+  return String(mins).padStart(2, "0") + ":" + String(secs).padStart(2, "0");
+}
+
+function computeMockScores(resolved, prog) {
+  let correct = 0;
+  let answered = 0;
+  resolved.mcqs.forEach((q, idx) => {
+    const chosen = prog.answers[idx];
+    if (chosen !== undefined) {
+      answered++;
+      if (chosen === q.answer) correct++;
+    }
+  });
+  const mcqScore = Math.round(correct * 0.2 * 10) / 10; // 30 * 0.2 = 6.0
+  const essayKeys = ["1a", "1b", "2a", "2b"];
+  let essayScore = 0;
+  let essayGradedCount = 0;
+  essayKeys.forEach((k) => {
+    if (typeof prog.essayGrades[k] === "number") {
+      essayScore += prog.essayGrades[k];
+      essayGradedCount++;
+    }
+  });
+  essayScore = Math.round(essayScore * 10) / 10;
+  const totalScore = Math.round((mcqScore + essayScore) * 10) / 10;
+  return { correct, answered, wrong: answered - correct, mcqScore, essayScore, essayGradedCount, totalScore };
+}
+
+function getRankLabel(totalScore) {
+  if (totalScore >= 9.0) return "Xuất sắc";
+  if (totalScore >= 8.0) return "Giỏi";
+  if (totalScore >= 6.5) return "Khá";
+  if (totalScore >= 5.0) return "Trung bình";
+  return "Cần ôn thêm";
+}
+
+function stopMockTimer() {
+  if (mockTimerInterval) {
+    clearInterval(mockTimerInterval);
+    mockTimerInterval = null;
+  }
+  mockTimerRunning = false;
+}
+
+function startMockTimer(examId) {
+  stopMockTimer();
+  const prog = getMockProgress(examId);
+  if (prog.submitted || prog.remainingSeconds <= 0) return;
+
+  mockTimerRunning = true;
+  mockTimerInterval = setInterval(() => {
+    if (!isMockView() || state.activeMockExamId !== examId) {
+      stopMockTimer();
+      return;
+    }
+    const p = getMockProgress(examId);
+    if (p.submitted) {
+      stopMockTimer();
+      return;
+    }
+    p.remainingSeconds = Math.max(0, p.remainingSeconds - 1);
+    const timerText = document.getElementById("mockTimerText");
+    const timerBox = document.getElementById("mockTimerBox");
+    if (timerText) timerText.textContent = formatTimer(p.remainingSeconds);
+    if (timerBox) timerBox.classList.toggle("is-warning", p.remainingSeconds <= 600);
+
+    if (p.remainingSeconds % 5 === 0) saveState();
+    if (p.remainingSeconds <= 0) {
+      stopMockTimer();
+      submitMockExam(examId, true);
+    }
+  }, 1000);
+}
+
+function submitMockExam(examId, isAutoTimeout) {
+  const resolved = resolveMockExam(examId);
+  if (!resolved) return;
+  const prog = getMockProgress(examId);
+  prog.submitted = true;
+  mockShowEssaySolutions = true;
+  stopMockTimer();
+
+  const scores = computeMockScores(resolved, prog);
+  if (prog.bestScore === null || prog.bestScore === undefined || scores.totalScore > prog.bestScore) {
+    prog.bestScore = scores.totalScore;
+  }
+  saveState();
+  updateStatsUI();
+  renderLaravelMockView();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+  showToast(
+    isAutoTimeout
+      ? "⏰ Hết giờ 90 phút! Đã tự động nộp bài — Trắc nghiệm: " + scores.mcqScore.toFixed(1) + "/6.0 điểm"
+      : "✅ Đã nộp bài! Trắc nghiệm: " + scores.correct + "/30 (" + scores.mcqScore.toFixed(1) + "/6.0đ). Hãy đối chiếu đáp án tự luận bên dưới!"
+  );
+}
+
+function renderLaravelMockView() {
+  elSingleNav.classList.add("hidden");
+  elListPagination.classList.add("hidden");
+  elKbdHint.classList.add("hidden");
+  elQuizRoot.innerHTML = "";
+
+  if (!state.activeMockExamId) {
+    stopMockTimer();
+    renderMockSelectorGrid();
+    return;
+  }
+
+  const resolved = resolveMockExam(state.activeMockExamId);
+  if (!resolved) {
+    state.activeMockExamId = null;
+    renderMockSelectorGrid();
+    return;
+  }
+  renderMockExamRunner(resolved);
+}
+
+function renderMockSelectorGrid() {
+  const intro = document.createElement("div");
+  intro.className = "mock-intro-banner";
+  intro.innerHTML =
+    '<div>' +
+      '<div style="font-size:15.5px;font-weight:800;color:var(--text);">⏱️ Thi Thử Kết Thúc Môn Laravel Framework (90 phút)</div>' +
+      '<div style="font-size:13px;color:var(--text-muted);margin-top:3px;">Cấu trúc chuẩn: <strong>30 câu trắc nghiệm (6.0 điểm)</strong> + <strong>2 câu tự luận (4.0 điểm)</strong> = <strong>10.0 điểm</strong>. Làm bài giống thi thật, nộp bài để chấm điểm &amp; xem lời giải chi tiết.</div>' +
+    "</div>";
+
+  const quickRandBtn = document.createElement("button");
+  quickRandBtn.type = "button";
+  quickRandBtn.className = "btn btn-primary";
+  quickRandBtn.textContent = "🎲 Tạo đề thi thử ngẫu nhiên";
+  quickRandBtn.addEventListener("click", () => {
+    state.randomMockConfig = generateRandomMockConfig();
+    state.mockProgress["mock-random"] = {
+      answers: {},
+      submitted: false,
+      remainingSeconds: 90 * 60,
+      essayDrafts: {},
+      essayGrades: {},
+      bestScore: state.mockProgress["mock-random"] ? state.mockProgress["mock-random"].bestScore : null
+    };
+    state.activeMockExamId = "mock-random";
+    mockShowEssaySolutions = false;
+    saveState();
+    syncStudyModeUI();
+    updateStatsUI();
+    renderLaravelMockView();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    showToast("🎲 Đã tạo đề thi thử ngẫu nhiên mới từ ngân hàng 484 câu!");
+  });
+  intro.appendChild(quickRandBtn);
+  elQuizRoot.appendChild(intro);
+
+  const grid = document.createElement("div");
+  grid.className = "mock-selector-grid";
+
+  // 1. Đề mẫu gốc + 5 đề thi thử cố định
+  LARAVEL_MOCK_EXAMS.forEach((exam) => {
+    const prog = state.mockProgress[exam.id];
+    const answered = prog ? Object.keys(prog.answers || {}).length : 0;
+    const hasBest = prog && prog.bestScore !== null && prog.bestScore !== undefined;
+    let statusText = "Chưa làm";
+    if (prog && prog.submitted) {
+      const resolved = resolveMockExam(exam.id);
+      const sc = computeMockScores(resolved, prog);
+      statusText = "Đã nộp · " + sc.totalScore.toFixed(1) + "/10đ";
+    } else if (answered > 0) {
+      statusText = "Đang làm (" + answered + "/30)";
+    } else if (hasBest) {
+      statusText = "Cao nhất: " + prog.bestScore.toFixed(1) + "/10đ";
+    }
+
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = "mock-exam-card" + (exam.isOfficialSample ? " is-official" : "");
+    card.innerHTML =
+      '<div>' +
+        '<div class="mock-card-top">' +
+          '<span class="mock-code-badge">' + (exam.isOfficialSample ? "⭐ " : "") + escapeHtml(exam.code) + "</span>" +
+          '<span class="mock-score-pill' + (hasBest || (prog && prog.submitted) ? " has-score" : "") + '">' + escapeHtml(statusText) + "</span>" +
+        "</div>" +
+        '<div class="mock-card-title" style="margin-top:10px;">' + escapeHtml(exam.title) + "</div>" +
+        '<div class="mock-card-sub" style="margin-top:6px;">' + escapeHtml(exam.subtitle) + "</div>" +
+      "</div>" +
+      '<div class="mock-card-meta">' +
+        '<span>⏱️ ' + exam.durationMinutes + " phút · 30 TN + 2 TL</span>" +
+        '<span style="color:var(--primary);">Vào thi →</span>' +
+      "</div>";
+
+    card.addEventListener("click", () => {
+      state.activeMockExamId = exam.id;
+      mockShowEssaySolutions = Boolean(prog && prog.submitted);
+      saveState();
+      syncStudyModeUI();
+      updateStatsUI();
+      renderLaravelMockView();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+    grid.appendChild(card);
+  });
+
+  // 2. Thẻ Đề thi thử ngẫu nhiên
+  const randProg = state.mockProgress["mock-random"];
+  const randStatus = state.randomMockConfig
+    ? (randProg && randProg.submitted ? "Đã nộp · Tiếp tục / Tạo mới" : "Đang mở (" + Object.keys((randProg && randProg.answers) || {}).length + "/30)")
+    : "Không giới hạn đề";
+
+  const randCard = document.createElement("button");
+  randCard.type = "button";
+  randCard.className = "mock-exam-card is-random-gen";
+  randCard.innerHTML =
+    '<div>' +
+      '<div class="mock-card-top">' +
+        '<span class="mock-code-badge">🎲 NGẪU NHIÊN</span>' +
+        '<span class="mock-score-pill">' + escapeHtml(randStatus) + "</span>" +
+      "</div>" +
+      '<div class="mock-card-title" style="margin-top:10px;">Đề Thi Thử Ngẫu Nhiên Từ Ngân Hàng</div>' +
+      '<div class="mock-card-sub" style="margin-top:6px;">Rút ngẫu nhiên phân tầng 30 câu từ ngân hàng 484 câu Laravel + 1 đề tự luận ngẫu nhiên trong bộ 25 đề.</div>' +
+    "</div>" +
+    '<div class="mock-card-meta">' +
+      '<span>⏱️ 90 phút · Sinh đề mới bất kỳ lúc nào</span>' +
+      '<span style="color:#0284c7;">Mở đề →</span>' +
+    "</div>";
+
+  randCard.addEventListener("click", () => {
+    if (!state.randomMockConfig) {
+      state.randomMockConfig = generateRandomMockConfig();
+    }
+    state.activeMockExamId = "mock-random";
+    mockShowEssaySolutions = Boolean(randProg && randProg.submitted);
+    saveState();
+    syncStudyModeUI();
+    updateStatsUI();
+    renderLaravelMockView();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+  grid.appendChild(randCard);
+
+  elQuizRoot.appendChild(grid);
+}
+
+function renderMockExamRunner(resolved) {
+  const prog = getMockProgress(resolved.id);
+  const scores = computeMockScores(resolved, prog);
+
+  if (!prog.submitted && !mockTimerRunning && prog.remainingSeconds > 0) {
+    startMockTimer(resolved.id);
+  }
+
+  // 1. Header điều khiển bài thi thử
+  const header = document.createElement("div");
+  header.className = "mock-runner-header";
+
+  const topRow = document.createElement("div");
+  topRow.className = "mock-runner-top";
+  topRow.innerHTML =
+    '<div>' +
+      '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">' +
+        '<span class="mock-code-badge">' + (resolved.isOfficialSample ? "⭐ " : "") + escapeHtml(resolved.code) + "</span>" +
+        '<span style="font-size:12px;color:var(--text-muted);font-weight:600;">30 câu trắc nghiệm (6đ) + 2 câu tự luận (4đ)</span>' +
+      "</div>" +
+      '<div style="font-size:17px;font-weight:800;color:var(--text);">' + escapeHtml(resolved.title) + "</div>" +
+      '<div style="font-size:12.5px;color:var(--text-muted);margin-top:2px;">' + escapeHtml(resolved.subtitle) + "</div>" +
+    "</div>" +
+    '<div id="mockTimerBox" class="mock-timer-box' + (prog.remainingSeconds <= 600 && !prog.submitted ? " is-warning" : "") + '">' +
+      '<span>⏱️</span><span id="mockTimerText">' + formatTimer(prog.remainingSeconds) + "</span>" +
+    "</div>";
+  header.appendChild(topRow);
+
+  const controls = document.createElement("div");
+  controls.className = "mock-runner-controls";
+
+  const leftBtns = document.createElement("div");
+  leftBtns.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;align-items:center;";
+
+  const backBtn = document.createElement("button");
+  backBtn.type = "button";
+  backBtn.className = "btn";
+  backBtn.textContent = "← Danh sách đề";
+  backBtn.addEventListener("click", () => {
+    stopMockTimer();
+    state.activeMockExamId = null;
+    saveState();
+    syncStudyModeUI();
+    updateStatsUI();
+    renderLaravelMockView();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+  leftBtns.appendChild(backBtn);
+
+  if (!prog.submitted) {
+    const pauseBtn = document.createElement("button");
+    pauseBtn.type = "button";
+    pauseBtn.className = "btn";
+    pauseBtn.textContent = mockTimerRunning ? "⏸ Tạm dừng giờ" : "▶ Tiếp tục tính giờ";
+    pauseBtn.addEventListener("click", () => {
+      if (mockTimerRunning) {
+        stopMockTimer();
+        pauseBtn.textContent = "▶ Tiếp tục tính giờ";
+        showToast("⏸ Đã tạm dừng đồng hồ thi thử.");
+      } else {
+        startMockTimer(resolved.id);
+        pauseBtn.textContent = "⏸ Tạm dừng giờ";
+        showToast("▶ Đã tiếp tục tính giờ.");
+      }
+    });
+    leftBtns.appendChild(pauseBtn);
+  }
+
+  if (resolved.isRandom) {
+    const regenBtn = document.createElement("button");
+    regenBtn.type = "button";
+    regenBtn.className = "btn btn-warning";
+    regenBtn.textContent = "🎲 Sinh đề ngẫu nhiên mới";
+    regenBtn.addEventListener("click", () => {
+      if (Object.keys(prog.answers).length > 0 && !prog.submitted && !confirm("Sinh đề thi thử ngẫu nhiên mới sẽ xóa bài đang làm hiện tại. Tiếp tục?")) {
+        return;
+      }
+      stopMockTimer();
+      state.randomMockConfig = generateRandomMockConfig();
+      state.mockProgress["mock-random"] = {
+        answers: {},
+        submitted: false,
+        remainingSeconds: 90 * 60,
+        essayDrafts: {},
+        essayGrades: {},
+        bestScore: prog.bestScore
+      };
+      mockShowEssaySolutions = false;
+      saveState();
+      updateStatsUI();
+      renderLaravelMockView();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      showToast("🎲 Đã sinh đề thi thử ngẫu nhiên mới!");
+    });
+    leftBtns.appendChild(regenBtn);
+  }
+
+  const rightBtns = document.createElement("div");
+  rightBtns.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;align-items:center;";
+
+  if (!prog.submitted) {
+    const submitBtn = document.createElement("button");
+    submitBtn.type = "button";
+    submitBtn.className = "btn btn-primary";
+    submitBtn.textContent = "✅ Nộp bài & Chấm điểm";
+    submitBtn.addEventListener("click", () => {
+      const answeredCount = Object.keys(prog.answers).length;
+      if (answeredCount < resolved.mcqs.length) {
+        const ok = confirm("Bạn mới chọn " + answeredCount + "/" + resolved.mcqs.length + " câu trắc nghiệm. Bạn có chắc muốn nộp bài ngay bây giờ?");
+        if (!ok) return;
+      }
+      submitMockExam(resolved.id, false);
+    });
+    rightBtns.appendChild(submitBtn);
+  }
+
+  const retakeBtn = document.createElement("button");
+  retakeBtn.type = "button";
+  retakeBtn.className = "btn btn-danger";
+  retakeBtn.textContent = "↺ Làm lại đề này";
+  retakeBtn.addEventListener("click", () => {
+    if (!confirm("Làm lại '" + resolved.code + "' từ đầu (xóa đáp án đã chọn và đặt lại đồng hồ 90 phút)?")) return;
+    stopMockTimer();
+    state.mockProgress[resolved.id] = {
+      answers: {},
+      submitted: false,
+      remainingSeconds: resolved.durationMinutes * 60,
+      essayDrafts: {},
+      essayGrades: {},
+      bestScore: prog.bestScore
+    };
+    mockShowEssaySolutions = false;
+    saveState();
+    updateStatsUI();
+    renderLaravelMockView();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    showToast("↺ Đã đặt lại " + resolved.code + " về 90:00!");
+  });
+  rightBtns.appendChild(retakeBtn);
+
+  controls.append(leftBtns, rightBtns);
+  header.appendChild(controls);
+  elQuizRoot.appendChild(header);
+
+  // 2. Bảng kết quả sau khi nộp bài
+  if (prog.submitted) {
+    const elapsedSec = Math.max(0, resolved.durationMinutes * 60 - prog.remainingSeconds);
+    const resultBox = document.createElement("div");
+    resultBox.className = "mock-result-banner";
+    resultBox.id = "mockResultBanner";
+    resultBox.innerHTML =
+      '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">' +
+        '<div style="font-size:16px;font-weight:800;color:var(--text);">🎯 Kết Quả Bài Thi — ' + escapeHtml(resolved.code) + "</div>" +
+        '<span class="q-badge">Xếp loại: <span id="mockRankText">' + getRankLabel(scores.totalScore) + "</span> · Thời gian dùng: " + formatTimer(elapsedSec) + "</span>" +
+      "</div>" +
+      '<div class="mock-result-grid">' +
+        '<div class="mock-result-stat"><div class="mock-result-stat-label">Trắc nghiệm (6.0đ)</div><div class="mock-result-stat-val">' + scores.mcqScore.toFixed(1) + ' / 6.0</div><div style="font-size:11.5px;color:var(--text-muted);">Đúng ' + scores.correct + "/30 câu</div></div>" +
+        '<div class="mock-result-stat"><div class="mock-result-stat-label">Tự luận tự chấm (4.0đ)</div><div class="mock-result-stat-val" id="mockEssayScoreVal">' + scores.essayScore.toFixed(1) + ' / 4.0</div><div style="font-size:11.5px;color:var(--text-muted);" id="mockEssayGradedHint">' + (scores.essayGradedCount === 4 ? "Đã chấm đủ 4 ý" : "Chấm thêm ở Phần II bên dưới") + "</div></div>" +
+        '<div class="mock-result-stat"><div class="mock-result-stat-label">Tổng điểm (10.0đ)</div><div class="mock-result-stat-val is-total" id="mockTotalScoreVal">' + scores.totalScore.toFixed(1) + ' / 10.0</div><div style="font-size:11.5px;color:var(--text-muted);">0.2đ/câu TN + tự luận</div></div>' +
+      "</div>";
+    elQuizRoot.appendChild(resultBox);
+  }
+
+  // 3. Phiếu chuyển nhanh 30 câu trắc nghiệm + 2 câu tự luận
+  const navPanel = document.createElement("div");
+  navPanel.className = "mock-nav-panel";
+  navPanel.innerHTML =
+    '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12.5px;font-weight:700;color:var(--text-muted);">' +
+      '<span>📌 Bảng điều hướng nhanh (<span id="mockAnsweredCount">' + scores.answered + "</span>/30 câu đã chọn)</span>" +
+      '<span>Nhấn số câu để nhảy nhanh</span>' +
+    "</div>" +
+    '<div class="mock-nav-grid" id="mockNavGrid"></div>';
+  elQuizRoot.appendChild(navPanel);
+
+  const navGrid = navPanel.querySelector("#mockNavGrid");
+  const navDots = [];
+  resolved.mcqs.forEach((q, idx) => {
+    const dot = document.createElement("button");
+    dot.type = "button";
+    dot.className = "q-dot";
+    dot.textContent = idx + 1;
+    const chosen = prog.answers[idx];
+    if (prog.submitted) {
+      if (chosen !== undefined) dot.classList.add(chosen === q.answer ? "correct" : "wrong");
+      else dot.classList.add("wrong");
+    } else if (chosen !== undefined) {
+      dot.classList.add("selected");
+    }
+    dot.addEventListener("click", () => {
+      scrollToElement(document.getElementById("mock-mcq-" + idx));
+    });
+    navDots.push(dot);
+    navGrid.appendChild(dot);
+  });
+
+  [1, 2].forEach((pNum) => {
+    const tlDot = document.createElement("button");
+    tlDot.type = "button";
+    tlDot.className = "q-dot";
+    tlDot.style.fontWeight = "800";
+    tlDot.textContent = "TL" + pNum;
+    tlDot.title = "Nhảy tới Phần II — Tự luận Câu " + pNum;
+    tlDot.addEventListener("click", () => {
+      scrollToElement(document.getElementById("mock-essay-part-" + pNum));
+    });
+    navGrid.appendChild(tlDot);
+  });
+
+  // 4. PHẦN I: TRẮC NGHIỆM (6 ĐIỂM — 30 CÂU)
+  const sec1 = document.createElement("div");
+  sec1.className = "mock-section-heading";
+  sec1.innerHTML =
+    '<span>I. Phần Trắc Nghiệm (6.0 điểm — 30 câu)</span>' +
+    '<span style="font-size:12.5px;font-weight:600;color:var(--text-muted);">0.2 điểm / câu · ' + (prog.submitted ? "Đúng " + scores.correct + "/30" : "Có thể đổi đáp án trước khi nộp bài") + "</span>";
+  elQuizRoot.appendChild(sec1);
+
+  const mcqFrag = document.createDocumentFragment();
+  resolved.mcqs.forEach((q, idx) => {
+    const chosen = prog.answers[idx];
+    const card = document.createElement("article");
+    card.className = "question-card";
+    card.id = "mock-mcq-" + idx;
+
+    const meta = document.createElement("div");
+    meta.className = "question-meta";
+    const rightTag = resolved.isOfficialSample
+      ? "Đề mẫu gốc · Câu " + (idx + 1)
+      : "Ngân hàng Laravel · Câu gốc #" + q.bankId;
+    meta.innerHTML =
+      '<div class="q-meta-left"><span class="q-badge">Câu ' + (idx + 1) + " / 30</span></div>" +
+      '<span class="q-page-tag">' + escapeHtml(rightTag) + "</span>";
+    card.appendChild(meta);
+
+    const qText = document.createElement("div");
+    qText.className = "q-text";
+    qText.innerHTML = formatQuestionHtml(q.question);
+    card.appendChild(qText);
+
+    const optsWrap = document.createElement("div");
+    optsWrap.className = "options-list";
+
+    const optionButtons = [];
+    q.options.forEach((optText, optIdx) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "option-btn";
+      btn.disabled = prog.submitted;
+
+      let statusSymbol = "";
+      if (prog.submitted) {
+        if (optIdx === q.answer) {
+          btn.classList.add("is-correct");
+          statusSymbol = "✓";
+        } else if (optIdx === chosen && chosen !== q.answer) {
+          btn.classList.add("is-wrong");
+          statusSymbol = "✗";
+        } else {
+          btn.classList.add("is-dimmed");
+        }
+      } else if (optIdx === chosen) {
+        btn.classList.add("is-selected");
+      }
+
+      btn.innerHTML =
+        '<span class="option-letter">' + LETTERS[optIdx] + "</span>" +
+        '<span class="option-text">' + escapeHtml(optText) + "</span>" +
+        '<span class="option-status" aria-hidden="true">' + statusSymbol + "</span>";
+
+      btn.addEventListener("click", () => {
+        if (prog.submitted) return;
+        prog.answers[idx] = optIdx;
+        optionButtons.forEach((b, bIdx) => b.classList.toggle("is-selected", bIdx === optIdx));
+        if (navDots[idx]) navDots[idx].classList.add("selected");
+        const cntEl = document.getElementById("mockAnsweredCount");
+        if (cntEl) cntEl.textContent = Object.keys(prog.answers).length;
+        saveState();
+        updateStatsUI();
+      });
+
+      optionButtons.push(btn);
+      optsWrap.appendChild(btn);
+    });
+    card.appendChild(optsWrap);
+
+    if (prog.submitted) {
+      const exp = document.createElement("div");
+      exp.className = "explanation show " + (chosen === q.answer ? "exp-correct" : "exp-wrong");
+      if (chosen === undefined) {
+        exp.innerHTML = "<strong>✗ Bạn chưa chọn đáp án — Đáp án đúng là " + LETTERS[q.answer] + ".</strong> " + escapeHtml(q.explanation || "");
+      } else {
+        exp.innerHTML = buildExplanationHtml(q, chosen === q.answer);
+      }
+      card.appendChild(exp);
+    }
+
+    mcqFrag.appendChild(card);
+  });
+  elQuizRoot.appendChild(mcqFrag);
+
+  // 5. PHẦN II: TỰ LUẬN (4 ĐIỂM — 2 CÂU)
+  const theoryExam = resolved.theoryExam;
+  const sec2 = document.createElement("div");
+  sec2.className = "mock-section-heading is-essay";
+  sec2.innerHTML =
+    '<span>II. Phần Tự Luận (4.0 điểm — 2 câu · Đề lý thuyết số ' + theoryExam.id + ")</span>";
+
+  const toggleEssaySolBtn = document.createElement("button");
+  toggleEssaySolBtn.type = "button";
+  toggleEssaySolBtn.className = "btn";
+  toggleEssaySolBtn.textContent = mockShowEssaySolutions ? "▲ Ẩn đáp án mẫu tự luận" : "👁️ Xem đáp án mẫu tự luận";
+  toggleEssaySolBtn.addEventListener("click", () => {
+    mockShowEssaySolutions = !mockShowEssaySolutions;
+    renderLaravelMockView();
+  });
+  sec2.appendChild(toggleEssaySolBtn);
+  elQuizRoot.appendChild(sec2);
+
+  const essayCard = document.createElement("article");
+  essayCard.className = "theory-card";
+  essayCard.innerHTML =
+    '<div class="question-meta">' +
+      '<div class="q-meta-left"><span class="q-badge">1. Đề thi tự luận</span></div>' +
+      '<span class="q-page-tag">Mỗi câu 2.0 điểm (1.0 điểm / ý)</span>' +
+    "</div>" +
+    '<div class="theory-title">' + escapeHtml(theoryExam.title) + "</div>";
+
+  theoryExam.parts.forEach((part) => {
+    const partBox = document.createElement("div");
+    partBox.className = "theory-part";
+    partBox.id = "mock-essay-part-" + part.num;
+
+    const heading = document.createElement("div");
+    heading.className = "theory-part-heading";
+    heading.textContent = "Câu " + part.num + ": (" + part.points + " điểm)";
+    partBox.appendChild(heading);
+
+    part.items.forEach((item) => {
+      const subKey = part.num + item.label;
+      const itemDiv = document.createElement("div");
+      itemDiv.className = "theory-item";
+      itemDiv.style.marginBottom = "14px";
+
+      const promptDiv = document.createElement("div");
+      promptDiv.className = "theory-item-prompt";
+      promptDiv.innerHTML = "<strong>" + escapeHtml(item.label) + ".</strong> " + escapeHtml(item.prompt);
+      itemDiv.appendChild(promptDiv);
+
+      const textarea = document.createElement("textarea");
+      textarea.className = "mock-essay-textarea";
+      textarea.placeholder = "Nhập đoạn mã Laravel / lời giải nháp cho Câu " + part.num + item.label + " (tự động lưu)...";
+      textarea.value = prog.essayDrafts[subKey] || "";
+      textarea.addEventListener("input", (e) => {
+        prog.essayDrafts[subKey] = e.target.value;
+        saveState();
+      });
+      itemDiv.appendChild(textarea);
+
+      if (mockShowEssaySolutions || prog.submitted) {
+        const solWrap = document.createElement("div");
+        solWrap.className = "theory-solution-wrap show";
+        solWrap.innerHTML =
+          '<div class="theory-solution-note"><strong>💡 Đáp án mẫu Câu ' + subKey + ":</strong> " + escapeHtml(item.solutionNote) + "</div>" +
+          '<code class="q-code">' + escapeHtml(item.solutionCode) + "</code>";
+        itemDiv.appendChild(solWrap);
+
+        // Thanh tự chấm điểm cho ý tự luận (0đ / 0.5đ / 1.0đ)
+        const gradeRow = document.createElement("div");
+        gradeRow.className = "essay-self-grade";
+        gradeRow.innerHTML = "<span>Tự chấm điểm ý " + subKey + ":</span>";
+        [0, 0.5, 1].forEach((val) => {
+          const gBtn = document.createElement("button");
+          gBtn.type = "button";
+          gBtn.className = "grade-chip" + (prog.essayGrades[subKey] === val ? " active" : "");
+          gBtn.textContent = val + " điểm";
+          gBtn.addEventListener("click", () => {
+            prog.essayGrades[subKey] = val;
+            gradeRow.querySelectorAll(".grade-chip").forEach((c) => c.classList.remove("active"));
+            gBtn.classList.add("active");
+            const nextScores = computeMockScores(resolved, prog);
+            if (prog.submitted && (prog.bestScore === null || prog.bestScore === undefined || nextScores.totalScore > prog.bestScore)) {
+              prog.bestScore = nextScores.totalScore;
+            }
+            saveState();
+            const esVal = document.getElementById("mockEssayScoreVal");
+            const totVal = document.getElementById("mockTotalScoreVal");
+            const rankEl = document.getElementById("mockRankText");
+            const hintEl = document.getElementById("mockEssayGradedHint");
+            if (esVal) esVal.textContent = nextScores.essayScore.toFixed(1) + " / 4.0";
+            if (totVal) totVal.textContent = nextScores.totalScore.toFixed(1) + " / 10.0";
+            if (rankEl) rankEl.textContent = getRankLabel(nextScores.totalScore);
+            if (hintEl) hintEl.textContent = nextScores.essayGradedCount === 4 ? "Đã chấm đủ 4 ý" : "Đã chấm " + nextScores.essayGradedCount + "/4 ý";
+          });
+          gradeRow.appendChild(gBtn);
+        });
+        itemDiv.appendChild(gradeRow);
+      }
+
+      partBox.appendChild(itemDiv);
+    });
+
+    essayCard.appendChild(partBox);
+  });
+
+  if (!prog.submitted) {
+    const bottomSubmitWrap = document.createElement("div");
+    bottomSubmitWrap.style.cssText = "display:flex;justify-content:center;margin-top:16px;";
+    const bottomSubmit = document.createElement("button");
+    bottomSubmit.type = "button";
+    bottomSubmit.className = "btn btn-primary";
+    bottomSubmit.style.padding = "11px 24px";
+    bottomSubmit.textContent = "✅ Hoàn thành & Nộp bài thi thử";
+    bottomSubmit.addEventListener("click", () => {
+      const answeredCount = Object.keys(prog.answers).length;
+      if (answeredCount < resolved.mcqs.length) {
+        const ok = confirm("Bạn mới chọn " + answeredCount + "/" + resolved.mcqs.length + " câu trắc nghiệm. Bạn có chắc muốn nộp bài?");
+        if (!ok) return;
+      }
+      submitMockExam(resolved.id, false);
+    });
+    bottomSubmitWrap.appendChild(bottomSubmit);
+    essayCard.appendChild(bottomSubmitWrap);
+  }
+
+  elQuizRoot.appendChild(essayCard);
+}
+
 // Vẽ khu vực câu hỏi chính
 function renderQuiz() {
   if (isDiscussionView()) {
+    stopMockTimer();
     renderDiscussionView();
     return;
   }
+  if (isTheoryView()) {
+    renderLaravelTheoryView();
+    return;
+  }
+  if (isMockView()) {
+    renderLaravelMockView();
+    return;
+  }
+  stopMockTimer();
 
   const session = getSession();
   const filtered = getFilteredQuestions();
@@ -829,7 +1953,7 @@ function resetFilterUI() {
   state.filter = "all";
   state.search = "";
   elSearchInput.value = "";
-  document.querySelectorAll(".filter-pill").forEach((p) => {
+  elNavPanel.querySelectorAll(".filter-pill").forEach((p) => {
     p.classList.toggle("active", p.dataset.filter === "all");
   });
 }
@@ -837,6 +1961,7 @@ function resetFilterUI() {
 // Chuyển đổi môn ôn tập: Laravel / Pháp luật
 function switchSubject(newSubject) {
   if (state.activeSubject === newSubject) return;
+  stopMockTimer();
   state.activeSubject = newSubject;
   resetFilterUI();
   syncSubjectUI();
@@ -874,6 +1999,39 @@ function switchStudyMode(newMode) {
 // =========================================================================
 elSubjectLaravelBtn.addEventListener("click", () => switchSubject("laravel"));
 elSubjectLawBtn.addEventListener("click", () => switchSubject("law"));
+
+document.querySelectorAll(".laravel-tab-pill").forEach((pill) => {
+  pill.addEventListener("click", () => {
+    const tab = pill.dataset.ltab;
+    if (state.laravelTab === tab) {
+      // Nếu đang trong 1 bài thi thử và bấm lại tab Thi thử -> quay về danh sách đề
+      if (tab === "mock" && state.activeMockExamId) {
+        stopMockTimer();
+        state.activeMockExamId = null;
+        saveState();
+        syncStudyModeUI();
+        updateStatsUI();
+        renderQuiz();
+      }
+      return;
+    }
+    stopMockTimer();
+    state.laravelTab = tab;
+    resetFilterUI();
+    syncSubjectUI();
+    syncStudyModeUI();
+    saveState();
+    updateStatsUI();
+    renderQuiz();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    const tabNames = {
+      bank: "📚 Ngân hàng 484 câu trắc nghiệm Laravel",
+      theory: "✍️ 25 Đề ôn tập lý thuyết Laravel",
+      mock: "⏱️ Thi thử Laravel (Đề mẫu gốc & Ngân hàng)"
+    };
+    showToast("Đã chuyển sang: " + (tabNames[tab] || tab));
+  });
+});
 
 document.querySelectorAll(".chapter-pill").forEach((pill) => {
   pill.addEventListener("click", () => {
@@ -914,7 +2072,7 @@ elModeListBtn.addEventListener("click", () => {
 });
 
 elToggleGridBtn.addEventListener("click", () => {
-  if (isDiscussionView()) return;
+  if (isSpecialView()) return;
   state.showGrid = !state.showGrid;
   elNavPanel.classList.toggle("hidden", !state.showGrid);
   if (state.showGrid) renderQuestionGrid();
@@ -989,13 +2147,13 @@ elNextBtn.addEventListener("click", () => {
   }
 });
 
-document.querySelectorAll(".filter-pill").forEach((pill) => {
+elNavPanel.querySelectorAll(".filter-pill").forEach((pill) => {
   pill.addEventListener("click", () => {
     const session = getSession();
     state.filter = pill.dataset.filter;
     session.currentIndex = 0;
     session.listPage = 1;
-    document.querySelectorAll(".filter-pill").forEach((p) => p.classList.remove("active"));
+    elNavPanel.querySelectorAll(".filter-pill").forEach((p) => p.classList.remove("active"));
     pill.classList.add("active");
     renderQuiz();
   });
@@ -1011,7 +2169,7 @@ elSearchInput.addEventListener("input", (e) => {
 
 // Hỗ trợ phím tắt tiện lợi ở chế độ Từng câu
 document.addEventListener("keydown", (e) => {
-  if (isDiscussionView()) return;
+  if (isSpecialView()) return;
   if (document.activeElement && (document.activeElement.tagName === "INPUT" || document.activeElement.tagName === "TEXTAREA")) return;
   if (state.mode !== "single") return;
 

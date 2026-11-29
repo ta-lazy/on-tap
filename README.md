@@ -6,7 +6,9 @@
 
 | Môn học | Số lượng | Chi tiết |
 | :--- | :---: | :--- |
-| **Laravel** | **484 câu** | Trắc nghiệm kiến thức Laravel (Route, Middleware, Authentication, Authorization, Gates & Policies, Blade, Controller, Eloquent...) kèm giải thích chi tiết |
+| **Laravel — Ngân hàng trắc nghiệm** | **484 câu** | Trắc nghiệm kiến thức Laravel (Route, Middleware, Authentication, Authorization, Gates & Policies, Blade, Controller, Eloquent...) kèm giải thích chi tiết |
+| **Laravel — Đề ôn tập lý thuyết** | **25 đề thi viết** | 25 đề ôn tập tự luận Laravel (mỗi đề 2 câu, 4 ý) kèm lời giải mẫu chuẩn mã nguồn & đánh dấu tiến độ đã ôn |
+| **Laravel — Thi thử 90 phút** | **6 đề cố định + Ngẫu nhiên** | Gồm **Đề thi mẫu gốc** (30 câu trắc nghiệm + 2 câu tự luận) và **5 đề thi thử** rút phân tầng từ ngân hàng 484 câu, kèm chế độ sinh đề thi thử ngẫu nhiên không giới hạn, đồng hồ 90 phút & chấm điểm /10 |
 | **Pháp luật Đại cương** | **146 câu trắc nghiệm** | Chia theo 3 chuyên đề: **Bộ luật Dân sự** (42 câu), **Pháp luật Hành chính** (52 câu), **Bộ luật Hình sự** (52 câu), bao gồm cả các câu **Đúng / Sai** (6 câu) |
 | **Thảo luận Pháp luật** | **13 tình huống** | Câu hỏi tình huống & tự luận kèm nút bật/tắt gợi ý trả lời chi tiết |
 
@@ -35,8 +37,10 @@
 └── js/
     ├── app.js                  # Logic làm bài, thống kê, bộ lọc, lưu localStorage
     └── data/
-        ├── laravel-questions.js  # Ngân hàng 484 câu hỏi Laravel
-        └── law-questions.js      # Ngân hàng 146 câu trắc nghiệm & 13 câu thảo luận Pháp luật
+        ├── laravel-questions.js     # Ngân hàng 484 câu hỏi trắc nghiệm Laravel
+        ├── laravel-theory-exams.js  # 25 đề ôn tập thi viết lý thuyết Laravel kèm lời giải mẫu
+        ├── laravel-mock-exams.js    # Đề thi mẫu gốc & 5 đề thi thử chuẩn 90 phút
+        └── law-questions.js         # Ngân hàng 146 câu trắc nghiệm & 13 câu thảo luận Pháp luật
 ```
 
 ## Cách sử dụng
