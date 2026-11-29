@@ -82,15 +82,56 @@ let state = {
   mockProgress: {},
   randomMockConfig: null,
   showGrid: false,
+  alwaysShowTips: false,
   theme: "light"
 };
 
 const THEORY_BY_ID = new Map(LARAVEL_THEORY_EXAMS.map((t) => [t.id, t]));
 const MOCK_BY_ID = new Map(LARAVEL_MOCK_EXAMS.map((m) => [m.id, m]));
 let theoryOpenedIds = new Set();
+let theoryTipsOpenedIds = new Set();
 let mockTimerInterval = null;
 let mockTimerRunning = false;
 let mockShowEssaySolutions = false;
+
+function getMcqTip(q, subjectKey) {
+  if (!q) return "";
+  if (q.tip) return q.tip;
+  if (typeof MEMORY_TIPS === "undefined" || !MEMORY_TIPS) return "";
+  const sid = String(q.id);
+  if (sid.startsWith("sample_")) {
+    return (MEMORY_TIPS.sample && MEMORY_TIPS.sample[sid]) || "";
+  }
+  const sub = subjectKey || state.activeSubject;
+  if (sub === "law") {
+    return (MEMORY_TIPS.law && MEMORY_TIPS.law[sid]) || "";
+  }
+  const bankKey = String(q.bankId || q.id);
+  return (MEMORY_TIPS.laravel && MEMORY_TIPS.laravel[bankKey]) || "";
+}
+
+function getDiscussionTip(d) {
+  if (!d) return "";
+  if (d.tip) return d.tip;
+  if (typeof MEMORY_TIPS === "undefined" || !MEMORY_TIPS || !MEMORY_TIPS.lawDiscussions) return "";
+  return MEMORY_TIPS.lawDiscussions[String(d.id)] || "";
+}
+
+function getTheoryItemTip(examId, subKey) {
+  if (typeof MEMORY_TIPS === "undefined" || !MEMORY_TIPS || !MEMORY_TIPS.laravelTheory) return "";
+  const examTips = MEMORY_TIPS.laravelTheory[String(examId)];
+  return (examTips && examTips[subKey]) || "";
+}
+
+function formatTipTextHtml(tipText) {
+  return escapeHtml(tipText)
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/`([^`]+)`/g, '<code class="tip-inline-code">$1</code>');
+}
+
+function buildTipBoxHtml(tipText, label) {
+  return '<span class="memory-tip-label">🧠 ' + escapeHtml(label || "Mẹo nhớ nhanh:") + "</span> " + formatTipTextHtml(tipText);
+}
 
 function getSubjectMeta(subjectKey) {
   return SUBJECTS[subjectKey || state.activeSubject];
@@ -152,6 +193,7 @@ const elViewModeSegmented = document.getElementById("viewModeSegmented");
 const elModeSingleBtn = document.getElementById("modeSingleBtn");
 const elModeListBtn = document.getElementById("modeListBtn");
 const elToggleGridBtn = document.getElementById("toggleGridBtn");
+const elToggleTipsBtn = document.getElementById("toggleTipsBtn");
 const elShuffleBtn = document.getElementById("shuffleBtn");
 const elResetBtn = document.getElementById("resetBtn");
 const elThemeBtn = document.getElementById("themeBtn");
@@ -247,6 +289,7 @@ function saveState() {
       mockProgress: state.mockProgress,
       randomMockConfig: state.randomMockConfig,
       mode: state.mode,
+      alwaysShowTips: state.alwaysShowTips,
       theme: state.theme
     }));
   } catch (e) {
@@ -285,6 +328,9 @@ function loadState() {
       }
       if (savedV3.mode === "single" || savedV3.mode === "list") {
         state.mode = savedV3.mode;
+      }
+      if (typeof savedV3.alwaysShowTips === "boolean") {
+        state.alwaysShowTips = savedV3.alwaysShowTips;
       }
       if (savedV3.theme === "dark" || savedV3.theme === "light") {
         state.theme = savedV3.theme;
@@ -335,7 +381,8 @@ function getFilteredQuestions() {
 
     if (keyword) {
       const extra = q.chapterLabel ? " " + q.chapterLabel : "";
-      const hay = (q.question + " " + q.options.join(" ") + extra).toLowerCase();
+      const tipStr = getMcqTip(q, state.activeSubject);
+      const hay = (q.question + " " + q.options.join(" ") + extra + (tipStr ? " " + tipStr : "")).toLowerCase();
       if (!hay.includes(keyword)) continue;
     }
 
@@ -504,6 +551,7 @@ function syncSubjectUI() {
   elStudyModeSwitcher.classList.toggle("hidden", inSpecial);
   elViewModeSegmented.classList.toggle("hidden", inSpecial);
   elToggleGridBtn.classList.toggle("hidden", inSpecial);
+  if (elToggleTipsBtn) elToggleTipsBtn.classList.toggle("hidden", inSpecial);
   elResetBtn.classList.toggle("hidden", inSpecial);
   if (inSpecial) {
     elNavPanel.classList.add("hidden");
@@ -633,15 +681,52 @@ function createQuestionCard(entry, totalInScope) {
 
   card.appendChild(optsWrap);
 
-  // Hộp giải thích sau khi chọn
-  const exp = document.createElement("div");
-  exp.className = "explanation";
-  if (isLocked) {
-    const isRight = chosen === q.answer;
-    exp.classList.add("show", isRight ? "exp-correct" : "exp-wrong");
-    exp.innerHTML = buildExplanationHtml(q, isRight);
+  const tipText = getMcqTip(q, state.activeSubject);
+
+  // Nút xem mẹo nhớ nhanh (ẩn khi đã trả lời hoặc đang bật chế độ luôn hiện mẹo)
+  if (tipText) {
+    const tipActionRow = document.createElement("div");
+    tipActionRow.className = "tip-action-row" + (isLocked || state.alwaysShowTips ? " hidden" : "");
+
+    const tipBtn = document.createElement("button");
+    tipBtn.type = "button";
+    tipBtn.className = "btn btn-tip-inline";
+    tipBtn.textContent = "🧠 Xem mẹo nhớ";
+    tipActionRow.appendChild(tipBtn);
+    card.appendChild(tipActionRow);
+
+    // Hộp giải thích sau khi chọn
+    const exp = document.createElement("div");
+    exp.className = "explanation";
+    if (isLocked) {
+      const isRight = chosen === q.answer;
+      exp.classList.add("show", isRight ? "exp-correct" : "exp-wrong");
+      exp.innerHTML = buildExplanationHtml(q, isRight);
+    }
+    card.appendChild(exp);
+
+    // Hộp mẹo học thuộc nhanh
+    const tipBox = document.createElement("div");
+    tipBox.className = "memory-tip-box" + (isLocked || state.alwaysShowTips ? " show" : "");
+    tipBox.innerHTML = buildTipBoxHtml(tipText);
+    card.appendChild(tipBox);
+
+    tipBtn.addEventListener("click", () => {
+      const shown = tipBox.classList.toggle("show");
+      tipBtn.classList.toggle("active", shown);
+      tipBtn.textContent = shown ? "▲ Ẩn mẹo nhớ" : "🧠 Xem mẹo nhớ";
+    });
+  } else {
+    // Hộp giải thích sau khi chọn
+    const exp = document.createElement("div");
+    exp.className = "explanation";
+    if (isLocked) {
+      const isRight = chosen === q.answer;
+      exp.classList.add("show", isRight ? "exp-correct" : "exp-wrong");
+      exp.innerHTML = buildExplanationHtml(q, isRight);
+    }
+    card.appendChild(exp);
   }
-  card.appendChild(exp);
 
   return card;
 }
@@ -688,6 +773,11 @@ function handleSelectOption(qid, selectedIdx, cardEl) {
   const isRight = selectedIdx === q.answer;
   exp.classList.add("show", isRight ? "exp-correct" : "exp-wrong");
   exp.innerHTML = buildExplanationHtml(q, isRight);
+
+  const tipActionRow = cardEl.querySelector(".tip-action-row");
+  if (tipActionRow) tipActionRow.classList.add("hidden");
+  const tipBox = cardEl.querySelector(".memory-tip-box");
+  if (tipBox) tipBox.classList.add("show");
 
   updateStatsUI();
   if (state.showGrid) renderQuestionGrid();
@@ -820,7 +910,8 @@ function renderDiscussionView() {
   const kw = state.discussionSearch.trim().toLowerCase();
   const items = LAW_DISCUSSIONS.filter((d) => {
     if (!kw) return true;
-    return (d.question + " " + d.guide + " " + d.chapterLabel).toLowerCase().includes(kw);
+    const tipStr = getDiscussionTip(d);
+    return (d.question + " " + d.guide + " " + d.chapterLabel + (tipStr ? " " + tipStr : "")).toLowerCase().includes(kw);
   });
 
   if (items.length === 0) {
@@ -849,10 +940,35 @@ function renderDiscussionView() {
       qDiv.textContent = d.question;
       card.appendChild(qDiv);
 
+      const actionsRow = document.createElement("div");
+      actionsRow.className = "discussion-actions";
+
       const toggleBtn = document.createElement("button");
       toggleBtn.type = "button";
       toggleBtn.className = "btn";
       toggleBtn.textContent = state.discussionOpenAll ? "▲ Ẩn gợi ý trả lời" : "▼ Xem gợi ý trả lời";
+      actionsRow.appendChild(toggleBtn);
+
+      const tipText = getDiscussionTip(d);
+      let tipBtn = null;
+      let tipBox = null;
+      if (tipText) {
+        tipBtn = document.createElement("button");
+        tipBtn.type = "button";
+        tipBtn.className = "btn btn-tip-inline" + (state.discussionOpenAll ? " active" : "");
+        tipBtn.textContent = state.discussionOpenAll ? "▲ Ẩn mẹo nhớ" : "🧠 Mẹo nhớ ý chính";
+        actionsRow.appendChild(tipBtn);
+
+        tipBox = document.createElement("div");
+        tipBox.className = "memory-tip-box" + (state.discussionOpenAll ? " show" : "");
+        tipBox.innerHTML = buildTipBoxHtml(tipText, "Mẹo nhớ ý chính:");
+
+        tipBtn.addEventListener("click", () => {
+          const isShown = tipBox.classList.toggle("show");
+          tipBtn.classList.toggle("active", isShown);
+          tipBtn.textContent = isShown ? "▲ Ẩn mẹo nhớ" : "🧠 Mẹo nhớ ý chính";
+        });
+      }
 
       const guideDiv = document.createElement("div");
       guideDiv.className = "discussion-guide" + (state.discussionOpenAll ? " show" : "");
@@ -861,9 +977,16 @@ function renderDiscussionView() {
       toggleBtn.addEventListener("click", () => {
         const isShown = guideDiv.classList.toggle("show");
         toggleBtn.textContent = isShown ? "▲ Ẩn gợi ý trả lời" : "▼ Xem gợi ý trả lời";
+        if (isShown && tipBox && tipBtn) {
+          tipBox.classList.add("show");
+          tipBtn.classList.add("active");
+          tipBtn.textContent = "▲ Ẩn mẹo nhớ";
+        }
       });
 
-      card.append(toggleBtn, guideDiv);
+      card.appendChild(actionsRow);
+      if (tipBox) card.appendChild(tipBox);
+      card.appendChild(guideDiv);
       frag.appendChild(card);
     });
     elQuizRoot.appendChild(frag);
@@ -964,7 +1087,7 @@ function renderLaravelTheoryView() {
       "đề " + exam.id + " " +
       exam.title + " " +
       exam.tags.join(" ") + " " +
-      exam.parts.map((p) => p.items.map((it) => it.prompt + " " + it.solutionNote + " " + it.solutionCode).join(" ")).join(" ")
+      exam.parts.map((p) => p.items.map((it) => it.prompt + " " + it.solutionNote + " " + it.solutionCode + " " + getTheoryItemTip(exam.id, p.num + it.label)).join(" ")).join(" ")
     ).toLowerCase();
     return hay.includes(kw);
   });
@@ -979,6 +1102,7 @@ function renderLaravelTheoryView() {
     filtered.forEach((exam) => {
       const isStudied = Boolean(state.theoryStudied[exam.id]);
       const isOpen = state.theoryOpenAll || theoryOpenedIds.has(exam.id);
+      const isTipsOpen = isOpen || theoryTipsOpenedIds.has(exam.id);
 
       const card = document.createElement("article");
       card.className = "theory-card" + (isStudied ? " is-studied" : "");
@@ -1022,6 +1146,7 @@ function renderLaravelTheoryView() {
       card.appendChild(tagsEl);
 
       const solutionWraps = [];
+      const tipBoxes = [];
       exam.parts.forEach((part) => {
         const partBox = document.createElement("div");
         partBox.className = "theory-part";
@@ -1032,6 +1157,7 @@ function renderLaravelTheoryView() {
         partBox.appendChild(heading);
 
         part.items.forEach((item) => {
+          const subKey = part.num + item.label;
           const itemDiv = document.createElement("div");
           itemDiv.className = "theory-item";
 
@@ -1040,10 +1166,19 @@ function renderLaravelTheoryView() {
           promptDiv.innerHTML = "<strong>" + escapeHtml(item.label) + ".</strong> " + escapeHtml(item.prompt);
           itemDiv.appendChild(promptDiv);
 
+          const tipText = getTheoryItemTip(exam.id, subKey);
+          if (tipText) {
+            const tipBox = document.createElement("div");
+            tipBox.className = "memory-tip-box theory-tip-box" + (isTipsOpen ? " show" : "");
+            tipBox.innerHTML = buildTipBoxHtml(tipText, "Mẹo nhớ ý " + subKey + ":");
+            tipBoxes.push(tipBox);
+            itemDiv.appendChild(tipBox);
+          }
+
           const solWrap = document.createElement("div");
           solWrap.className = "theory-solution-wrap" + (isOpen ? " show" : "");
           solWrap.innerHTML =
-            '<div class="theory-solution-note"><strong>💡 Gợi ý ý ' + part.num + item.label + ":</strong> " + escapeHtml(item.solutionNote) + "</div>" +
+            '<div class="theory-solution-note"><strong>💡 Gợi ý ý ' + subKey + ":</strong> " + escapeHtml(item.solutionNote) + "</div>" +
             '<code class="q-code">' + escapeHtml(item.solutionCode) + "</code>";
           solutionWraps.push(solWrap);
           itemDiv.appendChild(solWrap);
@@ -1057,10 +1192,36 @@ function renderLaravelTheoryView() {
       const actions = document.createElement("div");
       actions.className = "theory-card-actions";
 
+      const leftActions = document.createElement("div");
+      leftActions.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;align-items:center;";
+
       const toggleSolBtn = document.createElement("button");
       toggleSolBtn.type = "button";
       toggleSolBtn.className = "btn";
       toggleSolBtn.textContent = isOpen ? "▲ Ẩn lời giải mẫu" : "▼ Xem lời giải mẫu (Câu 1 & 2)";
+
+      let toggleTipBtn = null;
+      if (tipBoxes.length > 0) {
+        toggleTipBtn = document.createElement("button");
+        toggleTipBtn.type = "button";
+        toggleTipBtn.className = "btn btn-tip-inline" + (isTipsOpen ? " active" : "");
+        toggleTipBtn.textContent = isTipsOpen ? "▲ Ẩn mẹo nhớ" : "🧠 Xem mẹo nhớ nhanh";
+        toggleTipBtn.addEventListener("click", () => {
+          const currentlyShown = tipBoxes[0] && tipBoxes[0].classList.contains("show");
+          if (currentlyShown) {
+            theoryTipsOpenedIds.delete(exam.id);
+            tipBoxes.forEach((b) => b.classList.remove("show"));
+            toggleTipBtn.classList.remove("active");
+            toggleTipBtn.textContent = "🧠 Xem mẹo nhớ nhanh";
+          } else {
+            theoryTipsOpenedIds.add(exam.id);
+            tipBoxes.forEach((b) => b.classList.add("show"));
+            toggleTipBtn.classList.add("active");
+            toggleTipBtn.textContent = "▲ Ẩn mẹo nhớ";
+          }
+        });
+      }
+
       toggleSolBtn.addEventListener("click", () => {
         const currentlyOpen = solutionWraps[0] && solutionWraps[0].classList.contains("show");
         if (currentlyOpen) {
@@ -1076,10 +1237,18 @@ function renderLaravelTheoryView() {
           theoryOpenedIds.add(exam.id);
           solutionWraps.forEach((w) => w.classList.add("show"));
           toggleSolBtn.textContent = "▲ Ẩn lời giải mẫu";
+          if (tipBoxes.length > 0 && toggleTipBtn) {
+            theoryTipsOpenedIds.add(exam.id);
+            tipBoxes.forEach((b) => b.classList.add("show"));
+            toggleTipBtn.classList.add("active");
+            toggleTipBtn.textContent = "▲ Ẩn mẹo nhớ";
+          }
         }
       });
 
-      actions.appendChild(toggleSolBtn);
+      leftActions.appendChild(toggleSolBtn);
+      if (toggleTipBtn) leftActions.appendChild(toggleTipBtn);
+      actions.appendChild(leftActions);
       card.appendChild(actions);
 
       frag.appendChild(card);
@@ -1101,6 +1270,7 @@ function renderLaravelTheoryView() {
   document.getElementById("toggleAllTheoryBtn").addEventListener("click", () => {
     state.theoryOpenAll = !state.theoryOpenAll;
     theoryOpenedIds = state.theoryOpenAll ? new Set(LARAVEL_THEORY_EXAMS.map((t) => t.id)) : new Set();
+    theoryTipsOpenedIds = state.theoryOpenAll ? new Set(LARAVEL_THEORY_EXAMS.map((t) => t.id)) : new Set();
     renderLaravelTheoryView();
   });
 
@@ -1739,6 +1909,14 @@ function renderMockExamRunner(resolved) {
         exp.innerHTML = buildExplanationHtml(q, chosen === q.answer);
       }
       card.appendChild(exp);
+
+      const mockTip = getMcqTip(q, "laravel");
+      if (mockTip) {
+        const tipBox = document.createElement("div");
+        tipBox.className = "memory-tip-box show";
+        tipBox.innerHTML = buildTipBoxHtml(mockTip);
+        card.appendChild(tipBox);
+      }
     }
 
     mcqFrag.appendChild(card);
@@ -1806,8 +1984,13 @@ function renderMockExamRunner(resolved) {
       if (mockShowEssaySolutions || prog.submitted) {
         const solWrap = document.createElement("div");
         solWrap.className = "theory-solution-wrap show";
+        const essayTip = getTheoryItemTip(theoryExam.id, subKey);
+        const essayTipHtml = essayTip
+          ? '<div class="memory-tip-box theory-tip-box show">' + buildTipBoxHtml(essayTip, "Mẹo nhớ khung code:") + "</div>"
+          : "";
         solWrap.innerHTML =
           '<div class="theory-solution-note"><strong>💡 Đáp án mẫu Câu ' + subKey + ":</strong> " + escapeHtml(item.solutionNote) + "</div>" +
+          essayTipHtml +
           '<code class="q-code">' + escapeHtml(item.solutionCode) + "</code>";
         itemDiv.appendChild(solWrap);
 
@@ -1949,6 +2132,13 @@ function syncModeButtons() {
   elModeListBtn.classList.toggle("active", state.mode === "list");
 }
 
+// Đồng bộ nút Bật/Tắt chế độ luôn hiện mẹo học thuộc nhanh
+function syncTipsToggleUI() {
+  if (!elToggleTipsBtn) return;
+  elToggleTipsBtn.classList.toggle("active", state.alwaysShowTips);
+  elToggleTipsBtn.textContent = state.alwaysShowTips ? "🧠 Mẹo nhớ: Bật" : "🧠 Mẹo nhớ: Tắt";
+}
+
 function resetFilterUI() {
   state.filter = "all";
   state.search = "";
@@ -2078,6 +2268,21 @@ elToggleGridBtn.addEventListener("click", () => {
   if (state.showGrid) renderQuestionGrid();
 });
 
+if (elToggleTipsBtn) {
+  elToggleTipsBtn.addEventListener("click", () => {
+    if (isSpecialView()) return;
+    state.alwaysShowTips = !state.alwaysShowTips;
+    syncTipsToggleUI();
+    saveState();
+    renderQuiz();
+    showToast(
+      state.alwaysShowTips
+        ? "🧠 Đã bật chế độ luôn hiện mẹo học thuộc nhanh!"
+        : "🧠 Đã tắt tự hiện mẹo (vẫn tự hiện sau khi chọn đáp án hoặc bấm Xem mẹo)."
+    );
+  });
+}
+
 // Nút Trộn câu ngẫu nhiên (chỉ áp dụng cho môn đang mở)
 elShuffleBtn.addEventListener("click", () => {
   const subMeta = getSubjectMeta();
@@ -2177,6 +2382,15 @@ document.addEventListener("keydown", (e) => {
     elPrevBtn.click();
   } else if (e.key === "ArrowRight") {
     elNextBtn.click();
+  } else if (e.key.toLowerCase() === "m") {
+    const card = elQuizRoot.querySelector(".question-card");
+    if (card) {
+      const tipBtn = card.querySelector(".btn-tip-inline");
+      const tipRow = card.querySelector(".tip-action-row");
+      if (tipBtn && tipRow && !tipRow.classList.contains("hidden")) {
+        tipBtn.click();
+      }
+    }
   } else {
     const keyMap = { "1": 0, "2": 1, "3": 2, "4": 3, a: 0, b: 1, c: 2, d: 3 };
     const optIdx = keyMap[e.key.toLowerCase()];
@@ -2198,5 +2412,6 @@ applyTheme();
 syncSubjectUI();
 syncStudyModeUI();
 syncModeButtons();
+syncTipsToggleUI();
 updateStatsUI();
 renderQuiz();

@@ -19,11 +19,11 @@
   - **Theo thứ tự**: Ôn lần lượt từ câu đầu đến câu cuối.
   - **Ngẫu nhiên câu**: Xáo trộn đề bằng thuật toán Fisher-Yates, có nút trộn lại bất kỳ lúc nào.
 - **2 kiểu hiển thị**: Chế độ **Từng câu** (hỗ trợ phím tắt) và chế độ **Danh sách** (phân trang 20 câu/trang).
-- **Chấm điểm tức thì & giải thích**: Chọn đáp án hiện ngay đúng/sai kèm giải thích chi tiết.
+- **Chấm điểm tức thì, giải thích & Mẹo học thuộc nhanh**: Chọn đáp án hiện ngay đúng/sai kèm giải thích chi tiết và hộp **🧠 Mẹo nhớ nhanh** (cho đủ toàn bộ 773 câu/ý ở cả hai môn). Có thể bấm **🧠 Xem mẹo nhớ** (phím `M`) trên từng câu hoặc bật **🧠 Mẹo nhớ: Bật** trên thanh công cụ để học thuộc nhanh toàn bộ danh sách.
 - **Bộ lọc & tìm kiếm**: Lọc theo *Tất cả / Chưa làm / Làm sai / Làm đúng*, bảng **Mục lục** nhảy nhanh tới từng câu, tìm kiếm theo từ khóa.
 - **Tự động lưu tiến độ**: Dùng `localStorage`, tải lại trang không mất kết quả.
 - **Giao diện Sáng / Tối (Dark Mode)** và tối ưu hiển thị trên cả máy tính lẫn điện thoại.
-- **Phím tắt (ở chế độ Từng câu)**: Nhấn `A`, `B`, `C`, `D` (hoặc `1`–`4`) để chọn đáp án; `←` / `→` để chuyển câu.
+- **Phím tắt (ở chế độ Từng câu)**: Nhấn `A`, `B`, `C`, `D` (hoặc `1`–`4`) để chọn đáp án; `M` để bật/tắt mẹo nhớ; `←` / `→` để chuyển câu.
 
 ## Cấu trúc thư mục
 
@@ -40,7 +40,8 @@
         ├── laravel-questions.js     # Ngân hàng 484 câu hỏi trắc nghiệm Laravel
         ├── laravel-theory-exams.js  # 25 đề ôn tập thi viết lý thuyết Laravel kèm lời giải mẫu
         ├── laravel-mock-exams.js    # Đề thi mẫu gốc & 5 đề thi thử chuẩn 90 phút
-        └── law-questions.js         # Ngân hàng 146 câu trắc nghiệm & 13 câu thảo luận Pháp luật
+        ├── law-questions.js         # Ngân hàng 146 câu trắc nghiệm & 13 câu thảo luận Pháp luật
+        └── memory-tips.js           # 773 mẹo học thuộc nhanh cho toàn bộ câu hỏi & đề tự luận
 ```
 
 ## Cách sử dụng
