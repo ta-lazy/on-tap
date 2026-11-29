@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ôn Tập Trắc Nghiệm — Laravel &amp; Pháp Luật</title>
+  <link rel="stylesheet" href="./css/style.css" />
+</head>
+<body>
+  <header class="sticky-header">
+    <div class="header-inner">
+      <div class="header-top">
+        <div class="brand">
+          <div id="brandIcon" class="brand-icon">L</div>
+          <div>
+            <div id="brandTitle" class="brand-title">Trắc Nghiệm Ôn Tập Laravel</div>
+            <div class="brand-sub"><span id="activeModeLabel">Chế độ: Theo thứ tự</span> · <span id="totalSubtitle">0</span> câu</div>
+          </div>
+        </div>
+
+        <div class="stats-bar" aria-live="polite">
+          <div class="stat-pill correct" title="Tổng số câu trả lời đúng">
+            <span>✓ Đúng: <span id="statCorrect">0</span></span>
+          </div>
+          <div class="stat-pill wrong" title="Tổng số câu trả lời sai">
+            <span>✗ Sai: <span id="statWrong">0</span></span>
+          </div>
+          <div class="stat-pill progress" title="Tiến độ số câu đã làm">
+            <span>Tiến độ: <span id="statDone">0</span>/<span id="statTotal">0</span> (<span id="statPercent">0%</span>)</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="progress-track" aria-hidden="true">
+        <div class="progress-correct" id="barCorrect" style="width: 0%"></div>
+        <div class="progress-wrong" id="barWrong" style="width: 0%"></div>
+      </div>
+
+      <div class="toolbar">
+        <div class="toolbar-group">
+          <div id="viewModeSegmented" class="segmented" role="tablist" aria-label="Chế độ hiển thị">
+            <button id="modeSingleBtn" class="active" type="button">Từng câu</button>
+            <button id="modeListBtn" type="button">Danh sách</button>
+          </div>
+          <button id="toggleGridBtn" class="btn" type="button" title="Mở/Đóng bảng chọn nhanh câu hỏi">
+            ⊞ Mục lục
+          </button>
+        </div>
+
+        <div class="toolbar-group">
+          <button id="shuffleBtn" class="btn btn-warning" type="button" title="Xáo trộn ngẫu nhiên toàn bộ câu hỏi bằng Fisher-Yates và làm lại từ đầu">
+            🔀 Trộn câu ngẫu nhiên
+          </button>
+          <button id="resetBtn" class="btn btn-danger" type="button" title="Xóa các lựa chọn cũ và tính lại điểm từ 0">
+            ↺ Làm lại từ đầu
+          </button>
+          <button id="themeBtn" class="btn" type="button" title="Chuyển chế độ Sáng / Tối">
+            🌙
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Chọn môn ôn tập: Laravel / Pháp Luật -->
+    <section class="subject-switcher" role="tablist" aria-label="Chọn môn ôn tập">
+      <button id="subjectLaravelBtn" class="subject-tab is-laravel active" type="button" role="tab" aria-selected="true">
+        <div class="mode-card-left">
+          <div class="subject-icon laravel-bg" aria-hidden="true">L</div>
+          <div>
+            <div class="mode-card-title">Ôn tập Laravel</div>
+            <div class="mode-card-desc">484 câu trắc nghiệm từ PDF</div>
+          </div>
+        </div>
+        <span class="mode-card-badge" id="laravelSubjectBadge">0/484</span>
+      </button>
+
+      <button id="subjectLawBtn" class="subject-tab is-law" type="button" role="tab" aria-selected="false">
+        <div class="mode-card-left">
+          <div class="subject-icon law-bg" aria-hidden="true">⚖</div>
+          <div>
+            <div class="mode-card-title">Ôn tập Pháp luật</div>
+            <div class="mode-card-desc">146 trắc nghiệm · 13 câu thảo luận</div>
+          </div>
+        </div>
+        <span class="mode-card-badge" id="lawSubjectBadge">0/146</span>
+      </button>
+    </section>
+
+    <!-- Bộ lọc chuyên đề môn Pháp luật (chỉ hiển thị khi chọn mục Pháp luật) -->
+    <section id="lawChaptersBar" class="law-chapters-bar hidden" role="tablist" aria-label="Chọn phần ôn tập Pháp luật">
+      <button class="chapter-pill active" data-chapter="all" type="button">Tất cả (<span id="lawCntAll">146</span>)</button>
+      <button class="chapter-pill" data-chapter="dansu" type="button">📘 Bộ luật Dân sự (<span id="lawCntDansu">42</span>)</button>
+      <button class="chapter-pill" data-chapter="hanhchinh" type="button">🏛️ Pháp luật Hành chính (<span id="lawCntHanhchinh">52</span>)</button>
+      <button class="chapter-pill" data-chapter="hinhsu" type="button">⚖️ Bộ luật Hình sự (<span id="lawCntHinhsu">52</span>)</button>
+      <button class="chapter-pill" data-chapter="tf" type="button">✓✗ Câu Đúng / Sai (<span id="lawCntTf">6</span>)</button>
+      <button class="chapter-pill is-discussion" data-chapter="discussion" type="button">💬 Câu hỏi thảo luận (<span id="lawCntDisc">13</span>)</button>
+    </section>
+
+    <!-- Chọn chế độ ôn tập: 2 mục riêng biệt -->
+    <section id="studyModeSwitcher" class="study-mode-switcher" role="tablist" aria-label="Chọn chế độ làm bài">
+      <button id="studySequentialBtn" class="study-mode-card active" type="button" role="tab" aria-selected="true">
+        <div class="mode-card-left">
+          <div class="mode-card-icon" aria-hidden="true">📋</div>
+          <div>
+            <div class="mode-card-title">Theo thứ tự</div>
+            <div class="mode-card-desc">Ôn lần lượt từ câu 1 đến hết bộ đề</div>
+          </div>
+        </div>
+        <span class="mode-card-badge" id="seqProgressBadge">0/0</span>
+      </button>
+
+      <button id="studyRandomBtn" class="study-mode-card is-random" type="button" role="tab" aria-selected="false">
+        <div class="mode-card-left">
+          <div class="mode-card-icon" aria-hidden="true">🔀</div>
+          <div>
+            <div class="mode-card-title">Ngẫu nhiên câu</div>
+            <div class="mode-card-desc">Xáo trộn ngẫu nhiên bằng Fisher-Yates</div>
+          </div>
+        </div>
+        <span class="mode-card-badge" id="randProgressBadge">0/0</span>
+      </button>
+    </section>
+
+    <!-- Collapsible Question Navigator & Filter Panel -->
+    <section id="navPanel" class="panel hidden">
+      <div class="nav-panel-header">
+        <div class="filter-pills">
+          <button class="filter-pill active" data-filter="all" type="button">Tất cả (<span id="cntAll">0</span>)</button>
+          <button class="filter-pill" data-filter="unanswered" type="button">Chưa làm (<span id="cntUnanswered">0</span>)</button>
+          <button class="filter-pill" data-filter="wrong" type="button">Làm sai (<span id="cntWrong">0</span>)</button>
+          <button class="filter-pill" data-filter="correct" type="button">Làm đúng (<span id="cntCorrect">0</span>)</button>
+        </div>
+        <input id="searchInput" class="search-input" type="search" placeholder="Tìm từ khóa (vd: Policy, Route, Blade)..." />
+      </div>
+      <div id="questionGrid" class="question-grid"></div>
+    </section>
+
+    <!-- Quiz / Discussion Render Root -->
+    <div id="quizRoot"></div>
+
+    <!-- Single-Question Bottom Navigation -->
+    <div id="singleNav" class="single-nav">
+      <button id="prevBtn" class="btn" type="button">← Câu trước</button>
+      <div class="nav-center-info" id="singleCounter">Câu 1 / 1</div>
+      <button id="nextBtn" class="btn btn-primary" type="button">Câu tiếp theo →</button>
+    </div>
+
+    <!-- List-Mode Pagination -->
+    <div id="listPagination" class="list-pagination hidden"></div>
+
+    <div class="kbd-hint" id="kbdHint">
+      Phím tắt: <kbd>A</kbd> <kbd>B</kbd> <kbd>C</kbd> <kbd>D</kbd> (hoặc <kbd>1</kbd>-<kbd>4</kbd>) để chọn đáp án · <kbd>←</kbd> <kbd>→</kbd> để chuyển câu
+    </div>
+  </main>
+
+  <div id="toast" class="toast" role="status"></div>
+
+  <script src="./js/data/laravel-questions.js"></script>
+  <script src="./js/data/law-questions.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>

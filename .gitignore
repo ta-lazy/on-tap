@@ -1,0 +1,14 @@
+# Tài liệu PDF gốc (dung lượng lớn, không cần đẩy lên GitHub)
+raw-pdfs/
+*.pdf
+
+# File hệ thống
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Trình soạn thảo / IDE
+.vscode/
+.idea/
+*.swp
+*.swo
