@@ -189,6 +189,7 @@ const elStatPercent = document.getElementById("statPercent");
 const elBarCorrect = document.getElementById("barCorrect");
 const elBarWrong = document.getElementById("barWrong");
 
+const elHeaderToolbar = document.getElementById("headerToolbar");
 const elViewModeSegmented = document.getElementById("viewModeSegmented");
 const elModeSingleBtn = document.getElementById("modeSingleBtn");
 const elModeListBtn = document.getElementById("modeListBtn");
@@ -197,8 +198,16 @@ const elToggleTipsBtn = document.getElementById("toggleTipsBtn");
 const elShuffleBtn = document.getElementById("shuffleBtn");
 const elResetBtn = document.getElementById("resetBtn");
 const elThemeBtn = document.getElementById("themeBtn");
+const elThemeColorMeta = document.getElementById("themeColorMeta");
+
+const elMockStickyBar = document.getElementById("mockStickyBar");
+const elMockStickyTimer = document.getElementById("mockStickyTimer");
+const elMockStickyProgress = document.getElementById("mockStickyProgress");
+const elMockStickyNavBtn = document.getElementById("mockStickyNavBtn");
+const elMockStickySubmitBtn = document.getElementById("mockStickySubmitBtn");
 
 const elNavPanel = document.getElementById("navPanel");
+const elCloseNavPanelBtn = document.getElementById("closeNavPanelBtn");
 const elQuestionGrid = document.getElementById("questionGrid");
 const elSearchInput = document.getElementById("searchInput");
 const elCntAll = document.getElementById("cntAll");
@@ -213,6 +222,7 @@ const elNextBtn = document.getElementById("nextBtn");
 const elSingleCounter = document.getElementById("singleCounter");
 const elListPagination = document.getElementById("listPagination");
 const elKbdHint = document.getElementById("kbdHint");
+const elScrollTopBtn = document.getElementById("scrollTopBtn");
 const elToast = document.getElementById("toast");
 
 let toastTimer = null;
@@ -548,6 +558,7 @@ function syncSubjectUI() {
   });
 
   const inSpecial = isSpecialView();
+  if (elHeaderToolbar) elHeaderToolbar.classList.toggle("hidden", inSpecial);
   elStudyModeSwitcher.classList.toggle("hidden", inSpecial);
   elViewModeSegmented.classList.toggle("hidden", inSpecial);
   elToggleGridBtn.classList.toggle("hidden", inSpecial);
@@ -558,6 +569,35 @@ function syncSubjectUI() {
     elShuffleBtn.classList.add("hidden");
   } else {
     elNavPanel.classList.toggle("hidden", !state.showGrid);
+  }
+  syncMockStickyBar();
+}
+
+function setSingleNavVisible(visible) {
+  elSingleNav.classList.toggle("hidden", !visible);
+  document.body.classList.toggle("has-single-nav", Boolean(visible));
+}
+
+function syncMockStickyBar() {
+  if (!elMockStickyBar) return;
+  const active = isMockView() && Boolean(state.activeMockExamId);
+  elMockStickyBar.classList.toggle("hidden", !active);
+  if (!active) return;
+
+  const resolved = resolveMockExam(state.activeMockExamId);
+  const prog = getMockProgress(state.activeMockExamId);
+  const total = resolved ? resolved.mcqs.length : 30;
+  const answered = Object.keys(prog.answers || {}).length;
+
+  if (elMockStickyTimer) {
+    elMockStickyTimer.textContent = "⏱️ " + formatTimer(prog.remainingSeconds);
+    elMockStickyTimer.classList.toggle("is-warning", prog.remainingSeconds <= 600 && !prog.submitted);
+  }
+  if (elMockStickyProgress) {
+    elMockStickyProgress.textContent = prog.submitted ? "Đã nộp bài" : answered + "/" + total + " câu";
+  }
+  if (elMockStickySubmitBtn) {
+    elMockStickySubmitBtn.classList.toggle("hidden", Boolean(prog.submitted));
   }
 }
 
@@ -829,6 +869,10 @@ function renderQuestionGrid() {
     }
 
     btn.addEventListener("click", () => {
+      if (window.innerWidth <= 640 && state.showGrid) {
+        state.showGrid = false;
+        elNavPanel.classList.add("hidden");
+      }
       if (state.mode === "single") {
         session.currentIndex = fIdx;
         saveState();
@@ -892,16 +936,17 @@ function renderListPagination(totalItems) {
 
 // Vẽ mục Câu hỏi thảo luận môn Pháp luật (13 câu)
 function renderDiscussionView() {
-  elSingleNav.classList.add("hidden");
+  setSingleNavVisible(false);
   elListPagination.classList.add("hidden");
   elKbdHint.classList.add("hidden");
+  syncMockStickyBar();
   elQuizRoot.innerHTML = "";
 
   const toolbar = document.createElement("div");
   toolbar.className = "discussion-toolbar";
   toolbar.innerHTML =
     '<div style="font-size:13.5px;font-weight:700;color:var(--text);">💬 13 Câu hỏi thảo luận &amp; tình huống (Dân sự · Hành chính · Hình sự)</div>' +
-    '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">' +
+    '<div class="discussion-toolbar-controls">' +
       '<input id="discSearchInput" class="search-input" type="search" placeholder="Tìm tình huống thảo luận..." value="' + escapeHtml(state.discussionSearch) + '" />' +
       '<button id="toggleAllGuidesBtn" class="btn btn-primary" type="button">' + (state.discussionOpenAll ? "Ẩn tất cả gợi ý" : "Hiện tất cả gợi ý") + "</button>" +
     "</div>";
@@ -1026,9 +1071,10 @@ function scrollToElement(el) {
 
 function renderLaravelTheoryView() {
   stopMockTimer();
-  elSingleNav.classList.add("hidden");
+  setSingleNavVisible(false);
   elListPagination.classList.add("hidden");
   elKbdHint.classList.add("hidden");
+  syncMockStickyBar();
   elQuizRoot.innerHTML = "";
 
   const totalCount = LARAVEL_THEORY_EXAMS.length;
@@ -1040,7 +1086,7 @@ function renderLaravelTheoryView() {
   toolbar.innerHTML =
     '<div class="theory-toolbar-row">' +
       '<div style="font-size:14px;font-weight:800;color:var(--text);">✍️ 25 Đề Ôn Tập Thi Viết Lý Thuyết Laravel (Đã ôn: ' + studiedCount + "/" + totalCount + ")</div>" +
-      '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">' +
+      '<div class="theory-toolbar-controls">' +
         '<input id="theorySearchInput" class="search-input" type="search" placeholder="Tìm chủ đề, từ khóa (vd: Policy, Sanctum, Transaction)..." value="' + escapeHtml(state.theorySearch) + '" />' +
         '<button id="toggleAllTheoryBtn" class="btn btn-primary" type="button">' + (state.theoryOpenAll ? "▲ Ẩn tất cả lời giải" : "▼ Hiện tất cả lời giải") + "</button>" +
       "</div>" +
@@ -1193,7 +1239,7 @@ function renderLaravelTheoryView() {
       actions.className = "theory-card-actions";
 
       const leftActions = document.createElement("div");
-      leftActions.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;align-items:center;";
+      leftActions.className = "theory-left-actions";
 
       const toggleSolBtn = document.createElement("button");
       toggleSolBtn.type = "button";
@@ -1438,8 +1484,14 @@ function startMockTimer(examId) {
     p.remainingSeconds = Math.max(0, p.remainingSeconds - 1);
     const timerText = document.getElementById("mockTimerText");
     const timerBox = document.getElementById("mockTimerBox");
-    if (timerText) timerText.textContent = formatTimer(p.remainingSeconds);
-    if (timerBox) timerBox.classList.toggle("is-warning", p.remainingSeconds <= 600);
+    const formatted = formatTimer(p.remainingSeconds);
+    const isWarn = p.remainingSeconds <= 600;
+    if (timerText) timerText.textContent = formatted;
+    if (timerBox) timerBox.classList.toggle("is-warning", isWarn);
+    if (elMockStickyTimer) {
+      elMockStickyTimer.textContent = "⏱️ " + formatted;
+      elMockStickyTimer.classList.toggle("is-warning", isWarn);
+    }
 
     if (p.remainingSeconds % 5 === 0) saveState();
     if (p.remainingSeconds <= 0) {
@@ -1473,13 +1525,14 @@ function submitMockExam(examId, isAutoTimeout) {
 }
 
 function renderLaravelMockView() {
-  elSingleNav.classList.add("hidden");
+  setSingleNavVisible(false);
   elListPagination.classList.add("hidden");
   elKbdHint.classList.add("hidden");
   elQuizRoot.innerHTML = "";
 
   if (!state.activeMockExamId) {
     stopMockTimer();
+    syncMockStickyBar();
     renderMockSelectorGrid();
     return;
   }
@@ -1487,9 +1540,11 @@ function renderLaravelMockView() {
   const resolved = resolveMockExam(state.activeMockExamId);
   if (!resolved) {
     state.activeMockExamId = null;
+    syncMockStickyBar();
     renderMockSelectorGrid();
     return;
   }
+  syncMockStickyBar();
   renderMockExamRunner(resolved);
 }
 
@@ -1648,7 +1703,7 @@ function renderMockExamRunner(resolved) {
   controls.className = "mock-runner-controls";
 
   const leftBtns = document.createElement("div");
-  leftBtns.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;align-items:center;";
+  leftBtns.className = "mock-runner-btn-group";
 
   const backBtn = document.createElement("button");
   backBtn.type = "button";
@@ -1714,7 +1769,7 @@ function renderMockExamRunner(resolved) {
   }
 
   const rightBtns = document.createElement("div");
-  rightBtns.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;align-items:center;";
+  rightBtns.className = "mock-runner-btn-group";
 
   if (!prog.submitted) {
     const submitBtn = document.createElement("button");
@@ -1767,7 +1822,7 @@ function renderMockExamRunner(resolved) {
     resultBox.className = "mock-result-banner";
     resultBox.id = "mockResultBanner";
     resultBox.innerHTML =
-      '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">' +
+      '<div class="mock-result-header">' +
         '<div style="font-size:16px;font-weight:800;color:var(--text);">🎯 Kết Quả Bài Thi — ' + escapeHtml(resolved.code) + "</div>" +
         '<span class="q-badge">Xếp loại: <span id="mockRankText">' + getRankLabel(scores.totalScore) + "</span> · Thời gian dùng: " + formatTimer(elapsedSec) + "</span>" +
       "</div>" +
@@ -1782,8 +1837,9 @@ function renderMockExamRunner(resolved) {
   // 3. Phiếu chuyển nhanh 30 câu trắc nghiệm + 2 câu tự luận
   const navPanel = document.createElement("div");
   navPanel.className = "mock-nav-panel";
+  navPanel.id = "mockNavPanel";
   navPanel.innerHTML =
-    '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12.5px;font-weight:700;color:var(--text-muted);">' +
+    '<div class="mock-nav-header">' +
       '<span>📌 Bảng điều hướng nhanh (<span id="mockAnsweredCount">' + scores.answered + "</span>/30 câu đã chọn)</span>" +
       '<span>Nhấn số câu để nhảy nhanh</span>' +
     "</div>" +
@@ -1893,6 +1949,7 @@ function renderMockExamRunner(resolved) {
         if (cntEl) cntEl.textContent = Object.keys(prog.answers).length;
         saveState();
         updateStatsUI();
+        syncMockStickyBar();
       });
 
       optionButtons.push(btn);
@@ -2034,11 +2091,10 @@ function renderMockExamRunner(resolved) {
 
   if (!prog.submitted) {
     const bottomSubmitWrap = document.createElement("div");
-    bottomSubmitWrap.style.cssText = "display:flex;justify-content:center;margin-top:16px;";
+    bottomSubmitWrap.className = "mock-bottom-submit";
     const bottomSubmit = document.createElement("button");
     bottomSubmit.type = "button";
     bottomSubmit.className = "btn btn-primary";
-    bottomSubmit.style.padding = "11px 24px";
     bottomSubmit.textContent = "✅ Hoàn thành & Nộp bài thi thử";
     bottomSubmit.addEventListener("click", () => {
       const answeredCount = Object.keys(prog.answers).length;
@@ -2080,12 +2136,15 @@ function renderQuiz() {
   if (filtered.length === 0) {
     elQuizRoot.innerHTML =
       '<div class="empty-state"><strong>Không tìm thấy câu hỏi nào.</strong><br/>Thử đổi bộ lọc hoặc xóa từ khóa tìm kiếm.</div>';
-    elSingleNav.classList.add("hidden");
+    setSingleNavVisible(false);
     elListPagination.classList.add("hidden");
     elKbdHint.classList.add("hidden");
+    syncMockStickyBar();
     if (state.showGrid) renderQuestionGrid();
     return;
   }
+
+  syncMockStickyBar();
 
   if (state.mode === "single") {
     if (session.currentIndex >= filtered.length) session.currentIndex = filtered.length - 1;
@@ -2094,15 +2153,15 @@ function renderQuiz() {
     const entry = filtered[session.currentIndex];
     elQuizRoot.appendChild(createQuestionCard(entry, scopeTotal));
 
-    elSingleNav.classList.remove("hidden");
+    setSingleNavVisible(true);
     elListPagination.classList.add("hidden");
     elKbdHint.classList.remove("hidden");
 
     elPrevBtn.disabled = session.currentIndex <= 0;
     elNextBtn.disabled = session.currentIndex >= filtered.length - 1;
-    elSingleCounter.textContent = "Đang xem " + (session.currentIndex + 1) + " / " + filtered.length;
+    elSingleCounter.innerHTML = '<span class="hide-xs">Đang xem </span>' + (session.currentIndex + 1) + " / " + filtered.length;
   } else {
-    elSingleNav.classList.add("hidden");
+    setSingleNavVisible(false);
     elKbdHint.classList.add("hidden");
 
     const totalPages = Math.max(1, Math.ceil(filtered.length / LIST_PAGE_SIZE));
@@ -2124,6 +2183,9 @@ function renderQuiz() {
 function applyTheme() {
   document.documentElement.setAttribute("data-theme", state.theme);
   elThemeBtn.textContent = state.theme === "dark" ? "☀️" : "🌙";
+  if (elThemeColorMeta) {
+    elThemeColorMeta.setAttribute("content", state.theme === "dark" ? "#111827" : "#ffffff");
+  }
 }
 
 // Đồng bộ nút chế độ hiển thị
@@ -2192,6 +2254,9 @@ elSubjectLawBtn.addEventListener("click", () => switchSubject("law"));
 
 document.querySelectorAll(".laravel-tab-pill").forEach((pill) => {
   pill.addEventListener("click", () => {
+    if (window.innerWidth <= 640 && pill.scrollIntoView) {
+      pill.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+    }
     const tab = pill.dataset.ltab;
     if (state.laravelTab === tab) {
       // Nếu đang trong 1 bài thi thử và bấm lại tab Thi thử -> quay về danh sách đề
@@ -2225,6 +2290,9 @@ document.querySelectorAll(".laravel-tab-pill").forEach((pill) => {
 
 document.querySelectorAll(".chapter-pill").forEach((pill) => {
   pill.addEventListener("click", () => {
+    if (window.innerWidth <= 640 && pill.scrollIntoView) {
+      pill.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+    }
     const ch = pill.dataset.chapter;
     if (state.lawChapter === ch) return;
     state.lawChapter = ch;
@@ -2265,8 +2333,20 @@ elToggleGridBtn.addEventListener("click", () => {
   if (isSpecialView()) return;
   state.showGrid = !state.showGrid;
   elNavPanel.classList.toggle("hidden", !state.showGrid);
-  if (state.showGrid) renderQuestionGrid();
+  if (state.showGrid) {
+    renderQuestionGrid();
+    if (window.innerWidth <= 640) {
+      requestAnimationFrame(() => scrollToElement(elNavPanel));
+    }
+  }
 });
+
+if (elCloseNavPanelBtn) {
+  elCloseNavPanelBtn.addEventListener("click", () => {
+    state.showGrid = false;
+    elNavPanel.classList.add("hidden");
+  });
+}
 
 if (elToggleTipsBtn) {
   elToggleTipsBtn.addEventListener("click", () => {
@@ -2333,12 +2413,26 @@ elThemeBtn.addEventListener("click", () => {
   saveState();
 });
 
+function scrollSingleCardTopIfMobile() {
+  if (window.innerWidth > 640) return;
+  const card = elQuizRoot.querySelector(".question-card");
+  if (!card) return;
+  const headerEl = document.querySelector(".sticky-header");
+  const headerHeight = headerEl ? headerEl.getBoundingClientRect().height : 0;
+  const rect = card.getBoundingClientRect();
+  if (rect.top < headerHeight || rect.top > window.innerHeight * 0.45) {
+    const targetY = Math.max(0, rect.top + window.scrollY - headerHeight - 10);
+    window.scrollTo({ top: targetY, behavior: "smooth" });
+  }
+}
+
 elPrevBtn.addEventListener("click", () => {
   const session = getSession();
   if (session.currentIndex > 0) {
     session.currentIndex--;
     saveState();
     renderQuiz();
+    scrollSingleCardTopIfMobile();
   }
 });
 
@@ -2349,8 +2443,86 @@ elNextBtn.addEventListener("click", () => {
     session.currentIndex++;
     saveState();
     renderQuiz();
+    scrollSingleCardTopIfMobile();
   }
 });
+
+if (elMockStickyNavBtn) {
+  elMockStickyNavBtn.addEventListener("click", () => {
+    const target = document.getElementById("mockNavPanel");
+    if (target) scrollToElement(target);
+  });
+}
+
+if (elMockStickySubmitBtn) {
+  elMockStickySubmitBtn.addEventListener("click", () => {
+    if (!isMockView() || !state.activeMockExamId) return;
+    const resolved = resolveMockExam(state.activeMockExamId);
+    if (!resolved) return;
+    const prog = getMockProgress(resolved.id);
+    if (prog.submitted) return;
+    const answeredCount = Object.keys(prog.answers).length;
+    if (answeredCount < resolved.mcqs.length) {
+      const ok = confirm("Bạn mới chọn " + answeredCount + "/" + resolved.mcqs.length + " câu trắc nghiệm. Bạn có chắc muốn nộp bài ngay bây giờ?");
+      if (!ok) return;
+    }
+    submitMockExam(resolved.id, false);
+  });
+}
+
+// Nút nổi cuộn lên đầu trang cho di động & danh sách dài
+if (elScrollTopBtn) {
+  let scrollTick = false;
+  window.addEventListener("scroll", () => {
+    if (scrollTick) return;
+    scrollTick = true;
+    requestAnimationFrame(() => {
+      elScrollTopBtn.classList.toggle("show", window.scrollY > 420);
+      scrollTick = false;
+    });
+  }, { passive: true });
+
+  elScrollTopBtn.addEventListener("click", () => {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+}
+
+// Hỗ trợ vuốt ngang trái/phải để chuyển câu ở chế độ Từng câu trên điện thoại
+(function initMobileSwipeNavigation() {
+  let startX = 0;
+  let startY = 0;
+  let startTime = 0;
+  let tracking = false;
+
+  elQuizRoot.addEventListener("touchstart", (e) => {
+    if (isSpecialView() || state.mode !== "single") return;
+    if (e.touches.length !== 1) return;
+    const target = e.target;
+    if (target && target.closest && target.closest(".q-code, input, textarea, select")) return;
+    const t = e.touches[0];
+    startX = t.clientX;
+    startY = t.clientY;
+    startTime = Date.now();
+    tracking = true;
+  }, { passive: true });
+
+  elQuizRoot.addEventListener("touchend", (e) => {
+    if (!tracking || e.changedTouches.length !== 1) return;
+    tracking = false;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - startX;
+    const dy = t.clientY - startY;
+    const elapsed = Date.now() - startTime;
+    if (elapsed > 600) return;
+    if (Math.abs(dx) < 65 || Math.abs(dx) < Math.abs(dy) * 1.6) return;
+
+    if (dx < 0 && !elNextBtn.disabled) {
+      elNextBtn.click();
+    } else if (dx > 0 && !elPrevBtn.disabled) {
+      elPrevBtn.click();
+    }
+  }, { passive: true });
+})();
 
 elNavPanel.querySelectorAll(".filter-pill").forEach((pill) => {
   pill.addEventListener("click", () => {
