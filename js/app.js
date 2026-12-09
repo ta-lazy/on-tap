@@ -823,15 +823,23 @@ function handleSelectOption(qid, selectedIdx, cardEl) {
   if (state.showGrid) renderQuestionGrid();
 }
 
-// Cuộn mượt tới đúng thẻ câu hỏi (tự động trừ chiều cao thanh header dính)
+// Chỉ trừ chiều cao header khi header thực sự đang ghim (sticky/fixed)
+function getStickyHeaderOffset() {
+  const headerEl = document.querySelector(".sticky-header");
+  if (!headerEl) return 0;
+  const position = window.getComputedStyle(headerEl).position;
+  if (position !== "sticky" && position !== "fixed") return 0;
+  return headerEl.getBoundingClientRect().height;
+}
+
+// Cuộn mượt tới đúng thẻ câu hỏi (tự động trừ chiều cao thanh header nếu đang ghim)
 function scrollToQuestionCard(qid) {
   const card = qid !== undefined
     ? elQuizRoot.querySelector('[data-qid="' + qid + '"]')
     : elQuizRoot.querySelector(".question-card");
   if (!card) return;
 
-  const headerEl = document.querySelector(".sticky-header");
-  const headerHeight = headerEl ? headerEl.getBoundingClientRect().height : 0;
+  const headerHeight = getStickyHeaderOffset();
   const cardTop = card.getBoundingClientRect().top + window.scrollY;
   const targetY = Math.max(0, cardTop - headerHeight - 14);
   window.scrollTo({ top: targetY, behavior: "smooth" });
@@ -1059,8 +1067,7 @@ function renderDiscussionView() {
 // =========================================================================
 function scrollToElement(el) {
   if (!el) return;
-  const headerEl = document.querySelector(".sticky-header");
-  const headerHeight = headerEl ? headerEl.getBoundingClientRect().height : 0;
+  const headerHeight = getStickyHeaderOffset();
   const top = el.getBoundingClientRect().top + window.scrollY;
   window.scrollTo({ top: Math.max(0, top - headerHeight - 14), behavior: "smooth" });
   el.classList.remove("is-jump-target");
@@ -2417,10 +2424,9 @@ function scrollSingleCardTopIfMobile() {
   if (window.innerWidth > 640) return;
   const card = elQuizRoot.querySelector(".question-card");
   if (!card) return;
-  const headerEl = document.querySelector(".sticky-header");
-  const headerHeight = headerEl ? headerEl.getBoundingClientRect().height : 0;
+  const headerHeight = getStickyHeaderOffset();
   const rect = card.getBoundingClientRect();
-  if (rect.top < headerHeight || rect.top > window.innerHeight * 0.45) {
+  if (rect.top < headerHeight + 8 || rect.top > window.innerHeight * 0.45) {
     const targetY = Math.max(0, rect.top + window.scrollY - headerHeight - 10);
     window.scrollTo({ top: targetY, behavior: "smooth" });
   }
