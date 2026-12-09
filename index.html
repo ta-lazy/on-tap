@@ -2,7 +2,8 @@
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#ffffff" id="themeColorMeta" />
   <title>Ôn Tập Trắc Nghiệm — Laravel &amp; Pháp Luật</title>
   <link rel="stylesheet" href="./css/style.css" />
 </head>
@@ -12,22 +13,27 @@
       <div class="header-top">
         <div class="brand">
           <div id="brandIcon" class="brand-icon">L</div>
-          <div>
+          <div class="brand-text">
             <div id="brandTitle" class="brand-title">Trắc Nghiệm Ôn Tập Laravel</div>
             <div class="brand-sub"><span id="activeModeLabel">Chế độ: Theo thứ tự</span> · <span id="totalSubtitle">0</span> câu</div>
           </div>
         </div>
 
-        <div class="stats-bar" aria-live="polite">
-          <div class="stat-pill correct" title="Tổng số câu trả lời đúng">
-            <span>✓ Đúng: <span id="statCorrect">0</span></span>
+        <div class="header-top-right">
+          <div class="stats-bar" aria-live="polite">
+            <div class="stat-pill correct" title="Tổng số câu trả lời đúng">
+              <span>✓ <span class="stat-label">Đúng: </span><span id="statCorrect">0</span></span>
+            </div>
+            <div class="stat-pill wrong" title="Tổng số câu trả lời sai">
+              <span>✗ <span class="stat-label">Sai: </span><span id="statWrong">0</span></span>
+            </div>
+            <div class="stat-pill progress" title="Tiến độ số câu đã làm">
+              <span><span class="stat-label">Tiến độ: </span><span id="statDone">0</span>/<span id="statTotal">0</span> (<span id="statPercent">0%</span>)</span>
+            </div>
           </div>
-          <div class="stat-pill wrong" title="Tổng số câu trả lời sai">
-            <span>✗ Sai: <span id="statWrong">0</span></span>
-          </div>
-          <div class="stat-pill progress" title="Tiến độ số câu đã làm">
-            <span>Tiến độ: <span id="statDone">0</span>/<span id="statTotal">0</span> (<span id="statPercent">0%</span>)</span>
-          </div>
+          <button id="themeBtn" class="btn btn-icon-only" type="button" title="Chuyển chế độ Sáng / Tối" aria-label="Chuyển chế độ Sáng / Tối">
+            🌙
+          </button>
         </div>
       </div>
 
@@ -36,7 +42,7 @@
         <div class="progress-wrong" id="barWrong" style="width: 0%"></div>
       </div>
 
-      <div class="toolbar">
+      <div id="headerToolbar" class="toolbar">
         <div class="toolbar-group">
           <div id="viewModeSegmented" class="segmented" role="tablist" aria-label="Chế độ hiển thị">
             <button id="modeSingleBtn" class="active" type="button">Từng câu</button>
@@ -52,14 +58,22 @@
 
         <div class="toolbar-group">
           <button id="shuffleBtn" class="btn btn-warning" type="button" title="Xáo trộn ngẫu nhiên toàn bộ câu hỏi bằng Fisher-Yates và làm lại từ đầu">
-            🔀 Trộn câu ngẫu nhiên
+            <span>🔀 Trộn câu<span class="hide-xs"> ngẫu nhiên</span></span>
           </button>
           <button id="resetBtn" class="btn btn-danger" type="button" title="Xóa các lựa chọn cũ và tính lại điểm từ 0">
-            ↺ Làm lại từ đầu
+            <span>↺ Làm lại<span class="hide-xs"> từ đầu</span></span>
           </button>
-          <button id="themeBtn" class="btn" type="button" title="Chuyển chế độ Sáng / Tối">
-            🌙
-          </button>
+        </div>
+      </div>
+
+      <div id="mockStickyBar" class="mock-sticky-bar hidden" aria-live="polite">
+        <div class="mock-sticky-left">
+          <span id="mockStickyTimer" class="mock-sticky-timer">⏱️ 90:00</span>
+          <span id="mockStickyProgress" class="mock-sticky-progress">0/30 câu</span>
+        </div>
+        <div class="mock-sticky-actions">
+          <button id="mockStickyNavBtn" class="btn btn-sm" type="button">📌 Phiếu câu</button>
+          <button id="mockStickySubmitBtn" class="btn btn-primary btn-sm" type="button">✅ Nộp bài</button>
         </div>
       </div>
     </div>
@@ -135,6 +149,10 @@
 
     <!-- Collapsible Question Navigator & Filter Panel -->
     <section id="navPanel" class="panel hidden">
+      <div class="nav-panel-top">
+        <span class="nav-panel-title">⊞ Mục lục câu hỏi</span>
+        <button id="closeNavPanelBtn" class="btn btn-sm nav-close-btn" type="button" aria-label="Đóng mục lục">✕ Đóng</button>
+      </div>
       <div class="nav-panel-header">
         <div class="filter-pills">
           <button class="filter-pill active" data-filter="all" type="button">Tất cả (<span id="cntAll">0</span>)</button>
@@ -152,9 +170,9 @@
 
     <!-- Single-Question Bottom Navigation -->
     <div id="singleNav" class="single-nav">
-      <button id="prevBtn" class="btn" type="button">← Câu trước</button>
+      <button id="prevBtn" class="btn single-nav-btn" type="button"><span>← <span class="hide-xs">Câu </span>Trước</span></button>
       <div class="nav-center-info" id="singleCounter">Câu 1 / 1</div>
-      <button id="nextBtn" class="btn btn-primary" type="button">Câu tiếp theo →</button>
+      <button id="nextBtn" class="btn btn-primary single-nav-btn" type="button"><span><span class="hide-xs">Câu </span>Tiếp<span class="hide-xs"> theo</span> →</span></button>
     </div>
 
     <!-- List-Mode Pagination -->
@@ -165,6 +183,7 @@
     </div>
   </main>
 
+  <button id="scrollTopBtn" class="scroll-top-btn" type="button" title="Lên đầu trang" aria-label="Lên đầu trang">↑</button>
   <div id="toast" class="toast" role="status"></div>
 
   <script src="./js/data/laravel-questions.js"></script>
